@@ -1,0 +1,175 @@
+---
+title: Podcast Transcription Prep
+description: Probe duration with file.inspect, normalize loudness and silence-split long recordings with audio.prep, and reassemble timestamped speech-to-text transcripts.
+sidebar:
+  label: Podcast Transcription Prep
+  order: 3
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Speech-to-text APIs commonly enforce a **25 MB per-request file limit** and degrade when audio is sliced mid-word. This walkthrough uses `file.inspect` and [`audio.prep`](/guides/recipes/#audioprep) to:
+
+1. Probe exact recording length (`duration_sec`) for tight timeout sizing and cost reservation.
+2. Extract mono speech audio, normalize loudness to `-16 LUFS` (EBU R128), and split cleanly on silence boundaries into `< 24 MB` Opus chunks.
+3. Emit `audio_timestamps.json` mapping every chunk back to its exact `start_sec` and `end_sec` offset in the original recording so transcript timestamps stitch together cleanly.
+
+<Steps>
+
+1. **Upload the recording and probe duration**
+
+   `@runform/sdk`’s `uploads.upload()` automatically sends exact `content_length` and sets `max_bytes` to match the payload size (up to `2 GB` for `heavy`-tier files; raw REST callers uploading files larger than `500 MB` should pass an explicit `max_bytes` or `content_length`).
+
+   ```ts title="prep-podcast.ts"
+   import { readFile } from 'node:fs/promises';
+   import { Runform, type OutputArtifact } from '@runform/sdk';
+
+   const runform = new Runform({
+     apiKey: process.env.RUNFORM_API_KEY!,
+   });
+
+   interface InspectMetadata {
+     mime_type: string;
+     size_bytes: number;
+     duration_sec?: number;
+   }
+
+   interface AudioTimestampsManifest {
+     chunks: Array<{
+       file: string;
+       start_sec: number;
+       end_sec?: number;
+     }>;
+   }
+
+   function asArtifactList(value: OutputArtifact | OutputArtifact[] | undefined): OutputArtifact[] {
+     if (!value) return [];
+     return Array.isArray(value) ? value : [value];
+   }
+
+   export async function preparePodcastForTranscription(filePath: string, filename: string) {
+     const bytes = await readFile(filePath);
+
+     // 1. Upload local audio/video file (auto-signs content_length)
+     const uploaded = await runform.uploads.upload(bytes, {
+       filename,
+       contentType: 'audio/mpeg',
+     });
+
+     // 2. Fast metadata probe (15s default timeout = 30 vCPU-s max reservation)
+     const probeJob = await runform.inspect(
+       { uploadId: uploaded.uploadId },
+       { idempotencyKey: `inspect-${uploaded.uploadId}` },
+     );
+     const metaArtifact = probeJob.outputs?.metadata as OutputArtifact | undefined;
+     const meta: InspectMetadata = metaArtifact?.content ? JSON.parse(metaArtifact.content) : { mime_type: 'audio/mpeg', size_bytes: bytes.byteLength };
+     const durationSec = meta.duration_sec;
+
+     // 3. Normalize (-16 LUFS) and silence-split into < 24 MB Opus chunks + audio_timestamps.json
+     // Passing source_duration_sec sizes timeout_sec automatically: max(60, 30 + ceil(0.05 * duration))
+     const prepJob = await runform.prepMedia(
+       { uploadId: uploaded.uploadId, sourceDurationSec: durationSec },
+       {
+         mode: 'audio',
+         format: 'opus',
+         max_chunk_mb: 24,
+         target_lufs: -16,
+         emit_timestamps_json: true,
+         source_duration_sec: durationSec,
+       },
+       {
+         wait: 30, // Polls automatically if a multi-hour file takes > 30s
+         idempotencyKey: `audio-prep-${uploaded.uploadId}`,
+         outputDefaults: { type: 'ephemeral', ttl_sec: 3600 },
+       },
+     );
+
+     const artifacts = asArtifactList(prepJob.outputs?.chunks);
+     const manifestArtifact = artifacts.find((a) => a.filename === 'audio_timestamps.json');
+     const audioChunks = artifacts.filter((a) => a.filename?.endsWith('.opus'));
+
+     let offsetsByFile = new Map<string, { start_sec: number; end_sec?: number }>();
+     if (manifestArtifact?.download_url) {
+       const manifest = (await (await fetch(manifestArtifact.download_url)).json()) as AudioTimestampsManifest;
+       offsetsByFile = new Map(manifest.chunks.map((c) => [c.file, { start_sec: c.start_sec, end_sec: c.end_sec }]));
+     }
+
+     return {
+       jobId: prepJob.id,
+       durationSec,
+       billedVcpuSec: prepJob.billing.billed_vcpu_sec,
+       chunks: audioChunks.map((chunk) => ({
+         filename: chunk.filename!,
+         sizeBytes: chunk.size_bytes,
+         downloadUrl: chunk.download_url!,
+         ...(offsetsByFile.get(chunk.filename!) ?? { start_sec: 0 }),
+       })),
+     };
+   }
+   ```
+
+2. **Transcribe each chunk and shift segment timestamps**
+
+   Because `audio_timestamps.json` records each chunk’s exact `start_sec` offset in the original recording, you can transcribe chunks in parallel and shift each segment’s start/end times back to the full episode timeline:
+
+   ```ts title="transcribe-chunks.ts"
+   export interface TranscriptSegment {
+     startSec: number;
+     endSec: number;
+     text: string;
+   }
+
+   export async function transcribePreparedChunks(
+     chunks: Array<{ filename: string; downloadUrl: string; start_sec: number }>,
+     transcribeOne: (audioBytes: ArrayBuffer, filename: string) => Promise<TranscriptSegment[]>,
+   ): Promise<TranscriptSegment[]> {
+     const perChunk = await Promise.all(
+       chunks.map(async (chunk) => {
+         const audioBytes = await (await fetch(chunk.downloadUrl)).arrayBuffer();
+         const localSegments = await transcribeOne(audioBytes, chunk.filename);
+         return localSegments.map((seg) => ({
+           startSec: Number((seg.startSec + chunk.start_sec).toFixed(3)),
+           endSec: Number((seg.endSec + chunk.start_sec).toFixed(3)),
+           text: seg.text,
+         }));
+       }),
+     );
+
+     return perChunk.flat().sort((a, b) => a.startSec - b.startSec);
+   }
+   ```
+
+</Steps>
+
+## Handling Long Recordings Asynchronously
+
+For 1–3 hour podcasts, pass `wait: 0` with a signed `webhook` (or stream progress over SSE via `runform.jobs.events(job.id)`):
+
+```ts
+const submitted = await runform.jobs.submit(
+  {
+    wait: 0,
+    inputs: { media: { upload_id: 'upl_EXAMPLE', source_duration_sec: 5400 } },
+    recipe: {
+      name: 'audio.prep',
+      params: {
+        format: 'opus',
+        max_chunk_mb: 24,
+        emit_timestamps_json: true,
+        source_duration_sec: 5400,
+      },
+    },
+    output_defaults: {
+      type: 's3_prefix',
+      connection_id: 'conn_EXAMPLE',
+      prefix: 'episodes/ep-42/audio/',
+    },
+    webhook: { url: 'https://app.example.com/api/webhooks/runform' },
+  },
+  { idempotencyKey: 'audio-prep-upl_EXAMPLE' },
+);
+```
+
+<Aside type="tip">
+  Always pass `source_duration_sec` on long recordings. Runform computes `timeout_sec = max(60, 30 + ceil(0.05 × source_duration_sec))` and validates it against your key’s budget and timeout cap before reserving compute—avoiding mid-run timeouts on 2-hour files.
+</Aside>

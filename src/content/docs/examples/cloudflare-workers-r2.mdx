@@ -1,0 +1,224 @@
+---
+title: Cloudflare Workers + R2 Ingestion
+description: Accept uploads in a Cloudflare Worker, process documents inside a single-use microVM, stream WebP pages directly into R2 via s3_prefix, and verify signed webhooks.
+sidebar:
+  label: Cloudflare Workers + R2
+  order: 1
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Cloudflare Workers have strict memory and CPU limits and cannot bundle LibreOffice or Poppler. This walkthrough pairs a Worker with [`@runform/sdk`](/guides/sdk/) (zero runtime dependencies, Web Crypto + Fetch) so uploaded `.docx`, `.pptx`, or `.pdf` files are converted inside a single-use, hardware-isolated microVM with page images streamed straight into your own R2 bucket (`s3_prefix`) and structured Markdown returned inline.
+
+## Architecture
+
+1. **Worker (`POST /ingest`):** Accepts a file upload, uploads bytes via `runform.uploads.upload()` (which automatically signs exact `content_length`), validates the pipeline for free, and submits an asynchronous DAG with `wait: 0` + a signed webhook.
+2. **Runform microVM:** Converts Office documents to PDF (`doc.to_pdf`), rasterizes pages to WebP (`pdf.rasterize`), and extracts structured Markdown (`pdf.extract_text`) in one job.
+3. **Zero-storage output streaming:** Page images write directly to your R2 bucket under `documents/<docId>/pages/`; Markdown returns as short-TTL `inline` text (never stored in Runform’s database).
+4. **Worker (`POST /webhooks/runform`):** Verifies `X-Runform-Signature` in constant time using Web Crypto and indexes the resulting Markdown and R2 keys.
+
+<Steps>
+
+1. **Register your R2 bucket once as a BYO storage connection**
+
+   Use an unrestricted `runform_live_` key to register your bucket prefix via `POST /v1/connections` (see [BYO Storage & Webhooks](/guides/storage-and-webhooks/#registering-a-byo-storage-connection-s3_prefix)) and store the returned `conn_EXAMPLE` ID in Worker config. Rotate your webhook signing secret (`POST /v1/webhooks/secret/rotate`) and bind it as a Worker secret:
+
+   ```bash
+   npx wrangler secret put RUNFORM_API_KEY
+   npx wrangler secret put RUNFORM_WEBHOOK_SECRET
+   ```
+
+2. **Configure `wrangler.jsonc`**
+
+   ```jsonc title="wrangler.jsonc"
+   {
+     "$schema": "node_modules/wrangler/config-schema.json",
+     "name": "doc-ingestion-worker",
+     "main": "src/index.ts",
+     "compatibility_date": "2026-12-31",
+     "vars": {
+       "RUNFORM_R2_CONNECTION_ID": "conn_EXAMPLE",
+       "PUBLIC_BASE_URL": "https://app.example.com"
+     },
+     "r2_buckets": [
+       { "binding": "ARTIFACTS", "bucket_name": "my-app-artifacts" }
+     ]
+   }
+   ```
+
+3. **Implement the ingest and webhook routes**
+
+   ```ts title="src/index.ts"
+   import {
+     Runform,
+     constructWebhookEvent,
+     isRunformError,
+     WebhookSignatureError,
+     type JobRequest,
+     type OutputArtifact,
+   } from '@runform/sdk';
+
+   interface Env {
+     RUNFORM_API_KEY: string;
+     RUNFORM_WEBHOOK_SECRET: string;
+     RUNFORM_R2_CONNECTION_ID: string;
+     PUBLIC_BASE_URL: string;
+     ARTIFACTS: R2Bucket;
+   }
+
+   export default {
+     async fetch(request: Request, env: Env): Promise<Response> {
+       const url = new URL(request.url);
+
+       if (request.method === 'POST' && url.pathname === '/ingest') {
+         return handleIngest(request, env);
+       }
+       if (request.method === 'POST' && url.pathname === '/webhooks/runform') {
+         return handleWebhook(request, env);
+       }
+       return new Response('Not found', { status: 404 });
+     },
+   } satisfies ExportedHandler<Env>;
+
+   async function handleIngest(request: Request, env: Env): Promise<Response> {
+     const docId = request.headers.get('X-Document-Id') ?? crypto.randomUUID();
+     const filename = request.headers.get('X-Filename') ?? 'document.docx';
+     const contentType = request.headers.get('Content-Type') ?? 'application/octet-stream';
+     const bytes = new Uint8Array(await request.arrayBuffer());
+
+     const runform = new Runform({ apiKey: env.RUNFORM_API_KEY });
+
+     // 1. Upload bytes to temporary upload storage (SDK signs exact content_length)
+     const uploaded = await runform.uploads.upload(bytes, {
+       filename,
+       contentType,
+     });
+
+     const isPdf = filename.toLowerCase().endsWith('.pdf');
+     const steps: JobRequest['steps'] = isPdf
+       ? [
+           {
+             id: 'pages',
+             op: 'pdf.rasterize',
+             input: '$inputs.source',
+             params: { pages: '1-20', format: 'webp', dpi: 150, max_dimension_px: 1024 },
+           },
+           {
+             id: 'md',
+             op: 'pdf.extract_text',
+             input: '$inputs.source',
+             params: { pages: '1-20', format: 'markdown' },
+           },
+         ]
+       : [
+           { id: 'pdf', op: 'doc.to_pdf', input: '$inputs.source' },
+           {
+             id: 'pages',
+             op: 'pdf.rasterize',
+             input: '$steps.pdf.output',
+             params: { pages: '1-20', format: 'webp', dpi: 150, max_dimension_px: 1024 },
+           },
+           {
+             id: 'md',
+             op: 'pdf.extract_text',
+             input: '$steps.pdf.output',
+             params: { pages: '1-20', format: 'markdown' },
+           },
+         ];
+
+     const jobRequest: JobRequest = {
+       region: 'us-east',
+       wait: 0, // Return 202 immediately so the Worker doesn't stay open waiting
+       inputs: {
+         source: { upload_id: uploaded.uploadId, filename },
+       },
+       steps,
+       outputs: {
+         page_images: {
+           from: '$steps.pages.outputs',
+           destination: {
+             type: 's3_prefix',
+             connection_id: env.RUNFORM_R2_CONNECTION_ID,
+             prefix: `documents/${docId}/pages/`,
+           },
+         },
+         markdown: {
+           from: '$steps.md.output',
+           destination: { type: 'inline', max_bytes: 262144, ttl_sec: 3600 },
+         },
+       },
+       webhook: {
+         url: `${env.PUBLIC_BASE_URL}/webhooks/runform`,
+       },
+     };
+
+     // 2. Dry-run validate for free before reserving quota
+     const check = await runform.validate(jobRequest);
+     if (!check.valid) {
+       return Response.json(
+         { error: check.errors?.[0] ?? { message: 'Pipeline validation failed' } },
+         { status: 400 },
+       );
+     }
+
+     // 3. Submit with an upload-derived Idempotency-Key so retries never double-bill
+     try {
+       const job = await runform.jobs.submit(jobRequest, {
+         idempotencyKey: `ingest-${docId}-${uploaded.uploadId}`,
+       });
+       return Response.json({ docId, jobId: job.id, status: job.status }, { status: 202 });
+     } catch (err) {
+       if (isRunformError(err)) {
+         return Response.json(
+           { code: err.code, remediation: err.remediation, constraints: err.constraints },
+           { status: err.status },
+         );
+       }
+       throw err;
+     }
+   }
+
+   async function handleWebhook(request: Request, env: Env): Promise<Response> {
+     const rawBody = await request.text();
+     const signature = request.headers.get('X-Runform-Signature') ?? '';
+
+     let event;
+     try {
+       event = await constructWebhookEvent(rawBody, signature, env.RUNFORM_WEBHOOK_SECRET);
+     } catch (err) {
+       if (err instanceof WebhookSignatureError) {
+         return new Response('Invalid signature', { status: 401 });
+       }
+       throw err;
+     }
+
+     if (event.event === 'job.succeeded') {
+       // Page WebP files are already in your R2 bucket (env.ARTIFACTS);
+       // hydrate inline Markdown (or fetch download_url if it overflowed max_bytes)
+       const md = event.job.outputs?.markdown as OutputArtifact | undefined;
+       const markdownText =
+         md?.content ?? (md?.download_url ? await (await fetch(md.download_url)).text() : '');
+
+       const pages = event.job.outputs?.page_images;
+       const pageList = Array.isArray(pages) ? pages : pages ? [pages] : [];
+
+       console.log('Ingested document', {
+         jobId: event.job.id,
+         billedVcpuSec: event.job.billing.billed_vcpu_sec,
+         markdownChars: markdownText.length,
+         r2PageKeys: pageList.map((p) => p.filename),
+       });
+     } else if (event.event === 'job.failed') {
+       // Confirmed INFRA_* faults settle at 0.00 vCPU-s; retry with a fresh Idempotency-Key
+       console.error('Job failed', event.job.id, event.job.error);
+     }
+
+     return new Response('ok', { status: 200 });
+   }
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  If your source files already live in R2, skip `runform.uploads.upload()` and pass a short-lived presigned R2 GET URL in `inputs.source.url` (requires `allow_external_egress: true`) for end-to-end zero-storage pass-through.
+</Aside>

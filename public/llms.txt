@@ -26,6 +26,7 @@
 - [Remote MCP Server](https://docs.runform.dev/guides/mcp/): Stateless Streamable HTTP MCP and all 8 tools
 - [Keys & Security](https://docs.runform.dev/guides/keys-and-security/): `runform_live_` vs `runform_agent_`, spend caps, and isolation
 - [BYO Storage & Webhooks](https://docs.runform.dev/guides/storage-and-webhooks/): `presigned_put`, `s3_prefix`, and HMAC-SHA256 webhook verification
+- [Examples](https://docs.runform.dev/examples/): Runnable walkthroughs for Cloudflare Workers + R2, HTML invoice PDFs, podcast transcription prep, and multimodal video indexing
 - [Operations Catalog](https://docs.runform.dev/reference/operations/): All 18 v1 operations and typed parameters
 - [REST API v1](https://docs.runform.dev/reference/rest-api/): Endpoints, idempotency, and OpenAPI 3.1
 - [Error Codes](https://docs.runform.dev/reference/errors/): Self-healing error envelope and canonical error codes

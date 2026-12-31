@@ -6,9 +6,34 @@ sidebar:
   order: 0
 ---
 
-import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-This section collects complete, runnable examples showing how to pair Runform with Cloudflare Workers, Next.js, TypeScript backends, BYO object storage, and AI agents.
+This section collects complete, runnable examples showing how to pair Runform with Cloudflare Workers, TypeScript backends, BYO object storage, and AI agents.
+
+## End-to-End Walkthroughs
+
+<CardGrid>
+  <LinkCard
+    title="Cloudflare Workers + R2"
+    description="Accept uploads in a Worker, process documents in Runform, stream WebP pages directly into R2, and verify signed webhooks."
+    href="/examples/cloudflare-workers-r2/"
+  />
+  <LinkCard
+    title="Invoice & Report PDFs"
+    description="Render styled HTML templates offline to paginated PDFs via browser.render_pdf and deliver through presigned PUT URLs."
+    href="/examples/invoice-report-pdfs/"
+  />
+  <LinkCard
+    title="Podcast Transcription Prep"
+    description="Probe duration, normalize loudness, and silence-split long recordings with audio.prep + audio_timestamps.json."
+    href="/examples/podcast-transcription-prep/"
+  />
+  <LinkCard
+    title="Multimodal Video Indexing"
+    description="Extract scene-change WebP keyframes, timestamps.json, and normalized audio chunks in a single video.prep job."
+    href="/examples/multimodal-video-indexing/"
+  />
+</CardGrid>
 
 ## Starter Pattern: Serverless Document Ingestion
 
@@ -76,25 +101,6 @@ export async function ingestProposal(
   return job;
 }
 ```
-
-## Planned Walkthroughs
-
-More end-to-end guides are being added via PRs in [`runformdev/docs`](https://github.com/runformdev/docs):
-
-<CardGrid>
-  <Card title="Cloudflare Workers + R2" icon="rocket">
-    Accept user uploads in a Worker, process documents in Runform, and stream artifacts straight back into R2 with zero Worker memory overhead.
-  </Card>
-  <Card title="Invoice & Report PDFs" icon="document">
-    Render styled HTML templates to paginated PDFs via `browser.render_pdf` and deliver them through presigned PUT URLs.
-  </Card>
-  <Card title="Podcast Transcription Prep" icon="bars">
-    Normalize long recordings and split cleanly on silence boundaries with `audio.prep` before calling speech-to-text APIs.
-  </Card>
-  <Card title="Multimodal Video Indexing" icon="laptop">
-    Combine `video.prep` scene-change keyframes, `timestamps.json`, and audio chunks for video search and summarization agents.
-  </Card>
-</CardGrid>
 
 <Aside type="tip">
   Contributing an example? Drop a new `.mdx` file into `src/content/docs/examples/` with frontmatter `title`, `description`, and `sidebar: { order: N }` — Starlight picks it up in the sidebar automatically. Always use obviously fake IDs (`runform_live_EXAMPLE`, `conn_EXAMPLE`, `job_EXAMPLE`).

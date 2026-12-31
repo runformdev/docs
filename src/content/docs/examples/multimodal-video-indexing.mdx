@@ -1,0 +1,181 @@
+---
+title: Multimodal Video Indexing
+description: Extract scene-change deduplicated keyframes, frame timestamps, and normalized silence-split audio chunks in a single video.prep pipeline for vision and search agents.
+sidebar:
+  label: Multimodal Video Indexing
+  order: 4
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Indexing videos for multimodal search or summarization agents typically requires two separate pipelines: extracting deduplicated visual frames and preparing the speech track for transcription. [`video.prep`](/guides/recipes/#videoprep) runs both inside a single hardware-isolated microVM, producing:
+
+- **Scene-change WebP or JPEG keyframes** (`frame_0001.webp`, `frame_0002.webp`, …)
+- **Frame timestamp manifest** (`timestamps.json`: `{ "frames": [{ "file", "timestamp_sec" }] }`)
+- **Normalized, silence-split audio chunks** (`chunk_000.opus`, …) + **`audio_timestamps.json`** (gracefully skipped if the video has no audio track)
+
+## SDK & REST Pipeline
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+```ts title="index-video.ts"
+import { Runform, type OutputArtifact } from '@runform/sdk';
+
+const runform = new Runform({
+  apiKey: process.env.RUNFORM_API_KEY!,
+});
+
+interface FrameTimestampManifest {
+  frames: Array<{ file: string; timestamp_sec: number }>;
+}
+
+interface AudioTimestampManifest {
+  chunks: Array<{ file: string; start_sec: number; end_sec?: number }>;
+}
+
+function asArtifactList(value: OutputArtifact | OutputArtifact[] | undefined): OutputArtifact[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+export async function indexVideoClip(
+  videoId: string,
+  presignedGetUrl: string,
+  sourceDurationSec: number,
+  connectionId?: string,
+) {
+  const outputDefaults = connectionId
+    ? {
+        type: 's3_prefix' as const,
+        connection_id: connectionId,
+        prefix: `videos/${videoId}/index/`,
+      }
+    : { type: 'ephemeral' as const, ttl_sec: 3600 };
+
+  const job = await runform.prepMedia(
+    { url: presignedGetUrl, filename: `${videoId}.mp4`, source_duration_sec: sourceDurationSec },
+    {
+      mode: 'video',
+      scene_threshold: 0.35,
+      max_frames: 24,
+      format: 'webp',
+      max_width_px: 1024,
+      include_audio: true,
+      audio_format: 'opus',
+      emit_timestamps_json: true,
+      source_duration_sec: sourceDurationSec,
+    },
+    {
+      wait: 30,
+      idempotencyKey: `video-index-${videoId}-v1`,
+      outputDefaults,
+    },
+  );
+
+  const artifacts = asArtifactList(job.outputs?.artifacts);
+  const frames = artifacts.filter((a) => a.filename?.endsWith('.webp'));
+  const audioChunks = artifacts.filter((a) => a.filename?.endsWith('.opus'));
+
+  // When using ephemeral outputs, fetch both timestamp manifests directly
+  const frameTsArtifact = artifacts.find((a) => a.filename === 'timestamps.json');
+  const audioTsArtifact = artifacts.find((a) => a.filename === 'audio_timestamps.json');
+
+  const frameTimestamps: FrameTimestampManifest | null = frameTsArtifact?.download_url
+    ? ((await (await fetch(frameTsArtifact.download_url)).json()) as FrameTimestampManifest)
+    : null;
+
+  const audioTimestamps: AudioTimestampManifest | null = audioTsArtifact?.download_url
+    ? ((await (await fetch(audioTsArtifact.download_url)).json()) as AudioTimestampManifest)
+    : null;
+
+  return {
+    jobId: job.id,
+    billedVcpuSec: job.billing.billed_vcpu_sec,
+    frames: frames.map((f) => ({
+      filename: f.filename!,
+      downloadUrl: f.download_url,
+      timestampSec: frameTimestamps?.frames.find((t) => t.file === f.filename)?.timestamp_sec ?? 0,
+    })),
+    audioChunks: audioChunks.map((c) => ({
+      filename: c.filename!,
+      downloadUrl: c.download_url,
+      ...(audioTimestamps?.chunks.find((t) => t.file === c.filename) ?? { start_sec: 0 }),
+    })),
+  };
+}
+```
+  </TabItem>
+  <TabItem label="curl (REST v1)">
+```bash
+# 1. Free dry-run validation to confirm timeout sizing and cost reservation
+curl -fsS -X POST https://api.runform.dev/v1/validate \
+  -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "inputs": {
+      "clip": { "upload_id": "upl_EXAMPLE", "source_duration_sec": 300 }
+    },
+    "recipe": {
+      "name": "video.prep",
+      "params": {
+        "scene_threshold": 0.35,
+        "max_frames": 24,
+        "format": "webp",
+        "max_width_px": 1024,
+        "include_audio": true,
+        "audio_format": "opus",
+        "emit_timestamps_json": true,
+        "source_duration_sec": 300
+      }
+    },
+    "output_defaults": {
+      "type": "s3_prefix",
+      "connection_id": "conn_EXAMPLE",
+      "prefix": "videos/vid-101/index/"
+    }
+  }' | jq '{valid, resolved_tier, resolved_timeout_sec, max_hold_vcpu_sec, warnings}'
+
+# 2. Submit with an upload-derived Idempotency-Key
+curl -fsS -X POST https://api.runform.dev/v1/jobs \
+  -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: video-prep-upl_EXAMPLE" \
+  -d '{
+    "wait": 30,
+    "inputs": {
+      "clip": { "upload_id": "upl_EXAMPLE", "source_duration_sec": 300 }
+    },
+    "recipe": {
+      "name": "video.prep",
+      "params": {
+        "scene_threshold": 0.35,
+        "max_frames": 24,
+        "format": "webp",
+        "max_width_px": 1024,
+        "include_audio": true,
+        "audio_format": "opus",
+        "emit_timestamps_json": true,
+        "source_duration_sec": 300
+      }
+    },
+    "output_defaults": {
+      "type": "s3_prefix",
+      "connection_id": "conn_EXAMPLE",
+      "prefix": "videos/vid-101/index/"
+    }
+  }' | jq '{id, status, billing, outputs}'
+```
+  </TabItem>
+</Tabs>
+
+## Running the Same Workflow from an AI Agent (Remote MCP)
+
+When an autonomous agent connects to `POST https://mcp.runform.dev/mcp` with a spend-capped `runform_agent_` key (`allowed_ops: ["file.inspect", "video.prep"]`), it can run the entire video-indexing loop with three tool calls:
+
+1. **`inspect_artifact`** with `{ "upload_id": "upl_EXAMPLE" }` — confirms `duration_sec` and dimensions before committing compute.
+2. **`prep_media`** with `{ "upload_id": "upl_EXAMPLE", "mode": "both", "source_duration_sec": 300, "max_frames": 24, "idempotency_key": "video-prep-upl_EXAMPLE" }` — extracts keyframes and silence-split audio chunks in one job.
+3. **`get_job`** with `{ "idempotency_key": "video-prep-upl_EXAMPLE" }` — safely recovers outputs if a long-running stream disconnects without double-spending.
+
+<Aside type="note">
+  **Tuning `scene_threshold`:** Lower values (`0.15`–`0.25`) capture subtler slide transitions in screen recordings and webinars; higher values (`0.35`–`0.50`) reduce duplicate frames in fast-moving camera footage. Remember that `max_frames` is capped at `120` per job.
+</Aside>
