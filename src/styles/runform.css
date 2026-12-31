@@ -220,3 +220,350 @@ a.sl-link-button.primary {
 .rf-cad-caption strong {
   color: var(--rf-cad-ink);
 }
+
+/* ==========================================================================
+   Splash Docs Hero Plate (Dual-Theme Ivory Shop Manual & Dark Flight Deck)
+   ========================================================================== */
+
+[data-has-hero] .main-pane {
+  width: 100%;
+}
+
+[data-has-hero] .content-panel:first-of-type {
+  padding-top: 1.5rem;
+  padding-bottom: 1.25rem;
+}
+
+.rf-hero-plate {
+  position: relative;
+  border: 1px solid var(--sl-color-hairline-shade);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--rf-cad-bg);
+  margin: 0.25rem 0 0.5rem;
+}
+
+.rf-hero-cross {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.rf-hero-cross::before,
+.rf-hero-cross::after {
+  content: '';
+  position: absolute;
+  background: var(--rf-cad-muted);
+  opacity: 0.55;
+}
+
+.rf-hero-cross::before {
+  left: 4px;
+  top: 0;
+  width: 1px;
+  height: 9px;
+}
+
+.rf-hero-cross::after {
+  top: 4px;
+  left: 0;
+  height: 1px;
+  width: 9px;
+}
+
+.rf-hero-cross-tl { top: 8px; left: 8px; }
+.rf-hero-cross-tr { top: 8px; right: 8px; }
+.rf-hero-cross-bl { bottom: 8px; left: 8px; }
+.rf-hero-cross-br { bottom: 8px; right: 8px; }
+
+.rf-hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: stretch;
+}
+
+@media (min-width: 60rem) {
+  .rf-hero-grid {
+    grid-template-columns: minmax(0, 11fr) minmax(0, 13fr);
+  }
+}
+
+.rf-hero-copy {
+  padding: 2rem 1.75rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.25rem;
+}
+
+@media (min-width: 60rem) {
+  .rf-hero-copy {
+    padding: 2.5rem 2rem 2.5rem 2.25rem;
+  }
+}
+
+.rf-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--sl-color-hairline-shade);
+  background: var(--sl-color-bg-nav);
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--sl-color-gray-2);
+  letter-spacing: 0.03em;
+}
+
+.rf-hero-eyebrow-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  background: var(--rf-cad-exec);
+  flex-shrink: 0;
+}
+
+.rf-hero-title {
+  margin: 0;
+  font-size: clamp(2.15rem, 3.6vw, 3.25rem);
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--sl-color-white);
+}
+
+.rf-hero-dot {
+  color: #FF4D00;
+}
+
+.rf-hero-tagline {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.62;
+  color: var(--sl-color-gray-2);
+  max-width: 46ch;
+}
+
+.rf-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem 1.25rem;
+}
+
+.rf-hero-actions .sl-link-button {
+  margin: 0;
+}
+
+.rf-hero-cmd-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.rf-hero-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--sl-color-hairline-shade);
+  background: var(--sl-color-bg-nav);
+  color: var(--sl-color-white);
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.rf-hero-cmd:hover {
+  border-color: var(--rf-cad-exec);
+}
+
+.rf-hero-cmd-prompt {
+  color: var(--rf-cad-muted);
+}
+
+.rf-hero-cmd-copy {
+  color: var(--rf-cad-exec);
+  font-weight: 600;
+}
+
+.rf-hero-mini-link {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--rf-cad-muted);
+  text-decoration: none;
+  padding: 0.25rem 0.35rem;
+  transition: color 150ms ease;
+}
+
+.rf-hero-mini-link:hover {
+  color: var(--sl-color-white);
+  text-decoration: underline;
+}
+
+.rf-docs-cad-stage {
+  position: relative;
+  min-height: 310px;
+  border-top: 1px solid var(--sl-color-hairline-light);
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+  background: var(--rf-cad-bg);
+}
+
+@media (min-width: 60rem) {
+  .rf-docs-cad-stage {
+    min-height: 390px;
+    border-top: 0;
+    border-left: 1px solid var(--sl-color-hairline-light);
+  }
+}
+
+.rf-docs-cad-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rf-docs-cad-pill {
+  position: absolute;
+  top: 0.85rem;
+  left: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--sl-color-hairline-shade);
+  background: var(--sl-color-bg);
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--sl-color-gray-1);
+  pointer-events: none;
+}
+
+.rf-docs-cad-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  background: var(--rf-cad-exec);
+}
+
+.rf-docs-cad-motto {
+  position: absolute;
+  bottom: 0.7rem;
+  right: 1rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--rf-cad-muted);
+  pointer-events: none;
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .rf-docs-cad-motto {
+    display: block;
+  }
+}
+
+.rf-hero-rail {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--sl-color-hairline-light);
+  background: var(--sl-color-bg-nav);
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+}
+
+@media (min-width: 44rem) {
+  .rf-hero-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.rf-hero-rail-cell {
+  padding: 0.8rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  border-top: 1px solid var(--sl-color-hairline-light);
+}
+
+.rf-hero-rail-cell:first-child {
+  border-top: 0;
+}
+
+@media (min-width: 44rem) {
+  .rf-hero-rail-cell {
+    border-top: 0;
+    border-left: 1px solid var(--sl-color-hairline-light);
+    padding: 0.95rem 1.75rem;
+  }
+
+  .rf-hero-rail-cell:first-child {
+    border-left: 0;
+    padding-left: 2.25rem;
+  }
+}
+
+.rf-hero-rail-key {
+  color: var(--rf-cad-muted);
+  letter-spacing: 0.05em;
+}
+
+.rf-hero-rail-val {
+  color: var(--sl-color-white);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rf-hero-rail-val:hover {
+  text-decoration: underline;
+}
+
+.rf-hero-rail-exec {
+  color: var(--rf-cad-exec);
+}
+
+/* ==========================================================================
+   Disciplined Runform Palette for Starlight Cards (no off-brand pastels)
+   ========================================================================== */
+
+.card {
+  border-radius: 0.65rem;
+  border-color: var(--sl-color-hairline-shade);
+  background: var(--rf-cad-bg);
+}
+
+.card .icon {
+  border-radius: 0.4rem;
+}
+
+:root[data-theme='dark'] .card:nth-child(odd) {
+  --sl-card-border: rgba(255, 77, 0, 0.55);
+  --sl-card-bg: rgba(255, 77, 0, 0.12);
+}
+
+:root[data-theme='dark'] .card:nth-child(even) {
+  --sl-card-border: rgba(134, 239, 172, 0.45);
+  --sl-card-bg: rgba(134, 239, 172, 0.10);
+}
+
+:root[data-theme='light'] .card:nth-child(odd) {
+  --sl-card-border: rgba(194, 59, 0, 0.45);
+  --sl-card-bg: rgba(194, 59, 0, 0.09);
+}
+
+:root[data-theme='light'] .card:nth-child(even) {
+  --sl-card-border: rgba(4, 120, 87, 0.42);
+  --sl-card-bg: rgba(4, 120, 87, 0.09);
+}

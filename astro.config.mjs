@@ -84,6 +84,7 @@ export default defineConfig({
       },
       components: {
         ThemeProvider: './src/components/ThemeProvider.astro',
+        Hero: './src/components/Hero.astro',
       },
       sidebar: [
         {

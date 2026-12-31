@@ -1,0 +1,650 @@
+---
+---
+
+<div
+  id="docs-cad-stage"
+  class="rf-docs-cad-stage"
+  title="Click to dispatch an example signal wave through the stationary plates"
+>
+  <canvas id="docs-cad-canvas" class="rf-docs-cad-canvas"></canvas>
+
+  <div class="rf-docs-cad-pill">
+    <span class="rf-docs-cad-dot" aria-hidden="true"></span>
+    <span id="docs-cad-status">Example · us-east</span>
+  </div>
+
+  <div class="rf-docs-cad-motto">
+    The machinery is permanent. The workloads are ephemeral.
+  </div>
+</div>
+
+<script>
+  (() => {
+    const canvas = document.getElementById('docs-cad-canvas') as HTMLCanvasElement | null;
+    const wrap = document.getElementById('docs-cad-stage');
+    if (!canvas || !wrap) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const PLATE_LABELS = ['01 INGEST', '02 MICROVM', '03 FAN-OUT'];
+    const OUTPUTS = ['structured.md', 'pages/*.webp', 'manifest.json'];
+
+    interface ThemePalette {
+      bg: string;
+      guideStroke: string;
+      crossStroke: string;
+      strandBase: string;
+      strandGlow: string;
+      burstColor: string;
+      burstShadow: string;
+      pillBg: string;
+      pillStroke: string;
+      pillText: string;
+      tagBg: string;
+      tagText: string;
+      tagOrange: string;
+      steelSideTop: string;
+      steelSideMid: string;
+      steelSideBot: string;
+      steelEdge: string;
+      steelHi: string;
+      steelDim: string;
+      steelHoleBg: string;
+      steelFaceA: string;
+      steelFaceB: string;
+      steelBoltBg: string;
+      orangeSideTop: string;
+      orangeSideMid: string;
+      orangeSideBot: string;
+      orangeEdge: string;
+      orangeHi: string;
+      orangeDim: string;
+      orangeHoleBg: string;
+      orangeFaceA: string;
+      orangeFaceB: string;
+    }
+
+    const DARK_PALETTE: ThemePalette = {
+      bg: '#080F1B',
+      guideStroke: 'rgba(148, 163, 184, 0.28)',
+      crossStroke: 'rgba(226, 232, 240, 0.52)',
+      strandBase: 'rgba(134, 239, 172, 0.30)',
+      strandGlow: 'rgba(134, 239, 172, 0.88)',
+      burstColor: '#DCFCE7',
+      burstShadow: 'rgba(134, 239, 172, 0.65)',
+      pillBg: '#080F1B',
+      pillStroke: 'rgba(134, 239, 172, 0.46)',
+      pillText: '#86EFAC',
+      tagBg: 'rgba(8, 15, 27, 0.88)',
+      tagText: '#94A3B8',
+      tagOrange: '#FF7A3D',
+      steelSideTop: '#1E2D45',
+      steelSideMid: '#162236',
+      steelSideBot: '#0B1322',
+      steelEdge: '#64748B',
+      steelHi: '#CBD5E1',
+      steelDim: 'rgba(148, 163, 184, 0.22)',
+      steelHoleBg: '#0A111F',
+      steelFaceA: '#121F36',
+      steelFaceB: '#0A1220',
+      steelBoltBg: '#080F1B',
+      orangeSideTop: '#6B1F00',
+      orangeSideMid: '#4F1600',
+      orangeSideBot: '#300D00',
+      orangeEdge: '#FF4D00',
+      orangeHi: '#FF7538',
+      orangeDim: 'rgba(255, 77, 0, 0.34)',
+      orangeHoleBg: '#2B0C00',
+      orangeFaceA: '#2B0D02',
+      orangeFaceB: '#190601',
+    };
+
+    const IVORY_PALETTE: ThemePalette = {
+      bg: '#FBF9F2',
+      guideStroke: 'rgba(8, 15, 27, 0.20)',
+      crossStroke: 'rgba(8, 15, 27, 0.42)',
+      strandBase: 'rgba(194, 59, 0, 0.26)',
+      strandGlow: 'rgba(255, 77, 0, 0.84)',
+      burstColor: '#FF4D00',
+      burstShadow: 'rgba(255, 77, 0, 0.35)',
+      pillBg: '#080F1B',
+      pillStroke: 'rgba(8, 15, 27, 0.85)',
+      pillText: '#86EFAC',
+      tagBg: 'rgba(251, 249, 242, 0.94)',
+      tagText: '#475569',
+      tagOrange: '#C23B00',
+      steelSideTop: '#CBD5E1',
+      steelSideMid: '#B5C2D1',
+      steelSideBot: '#94A3B8',
+      steelEdge: '#334155',
+      steelHi: '#080F1B',
+      steelDim: 'rgba(8, 15, 27, 0.16)',
+      steelHoleBg: '#CBD5E1',
+      steelFaceA: '#EFECE0',
+      steelFaceB: '#E2DEC9',
+      steelBoltBg: '#FBF9F2',
+      orangeSideTop: '#FF7538',
+      orangeSideMid: '#E04400',
+      orangeSideBot: '#A83200',
+      orangeEdge: '#9A2F00',
+      orangeHi: '#7C2400',
+      orangeDim: 'rgba(124, 36, 0, 0.28)',
+      orangeHoleBg: '#B83600',
+      orangeFaceA: '#FF6B2B',
+      orangeFaceB: '#E64600',
+    };
+
+    interface Point3 { x: number; y: number; w: number; s: number; }
+    interface Strand { idx: number; branch: number; f: number; pts: Point3[]; totalLen: number; speed: number; phase: number; }
+    interface PlateDef { idx: number; wFront: number; wBack: number; isOrange: boolean; }
+    interface Geom {
+      W: number; H: number; s: number; halfW: number; halfH: number; holeR: number; spacing: number;
+      plateDefs: PlateDef[];
+      proj: (u: number, v: number, w: number) => { x: number; y: number };
+      strands: Strand[];
+    }
+
+    let palette: ThemePalette =
+      document.documentElement.dataset.theme === 'dark' ? DARK_PALETTE : IVORY_PALETTE;
+    let geom: Geom;
+    let bakedPlates: { backCanvas: HTMLCanvasElement; frontCanvas: HTMLCanvasElement }[] = [];
+    let bursts: { t0: number; dur: number }[] = [];
+    let lastAutoBurst = 0;
+
+    function computeGeometry(W: number, H: number): Geom {
+      const s = Math.min(W / 520, H / 350) * 0.92;
+      const ux = 0.84 * s, uy = 0.49 * s;
+      const vx = 0.00 * s, vy = 1.00 * s;
+      const wx = 0.88 * s, wy = -0.34 * s;
+      const cx = W * 0.44;
+      const cy = H * 0.50;
+
+      const halfW = 48, halfH = 60, holeR = 30, thick = 14, spacing = 84;
+      const plateDefs: PlateDef[] = [
+        { idx: 0, wFront: -spacing - thick * 0.5, wBack: -spacing + thick * 0.5, isOrange: false },
+        { idx: 1, wFront: -thick * 0.5, wBack: +thick * 0.5, isOrange: true },
+        { idx: 2, wFront: +spacing - thick * 0.5, wBack: +spacing + thick * 0.5, isOrange: false },
+      ];
+
+      function proj(u: number, v: number, w: number) {
+        return { x: cx + u * ux + v * vx + w * wx, y: cy + u * uy + v * vy + w * wy };
+      }
+
+      const strandCount = 15;
+      const strands: Strand[] = [];
+      const wStart = -spacing - 280, wEnd = spacing + 310, steps = 150;
+
+      for (let i = 0; i < strandCount; i++) {
+        const f = (i / (strandCount - 1)) * 2 - 1;
+        let branch = 1, localF = 0;
+        if (i <= 4) { branch = 0; localF = (i / 4) * 2 - 1; }
+        else if (i >= 10) { branch = 2; localF = ((i - 10) / 4) * 2 - 1; }
+        else { branch = 1; localF = ((i - 5) / 4) * 2 - 1; }
+
+        const pts: Point3[] = [];
+        for (let k = 0; k <= steps; k++) {
+          const t = k / steps;
+          const w = wStart + (wEnd - wStart) * t;
+          const wEnter = plateDefs[0].wFront - 20;
+          const wExit = plateDefs[2].wBack + 8;
+
+          let u = f * 7.6;
+          let v = f * 12.6;
+
+          if (w < wEnter) {
+            const p = Math.min(1, (wEnter - w) / 230);
+            const ease = p * p * (3 - 2 * p);
+            const sweep = Math.pow(p, 1.32);
+            u = f * (7.6 + 11 * ease) - 18 * sweep;
+            v = f * (12.6 + 15 * ease) + 128 * sweep - Math.sin(p * Math.PI) * 14;
+          } else if (w > wExit) {
+            const p = Math.min(1, (w - wExit) / 235);
+            const split = p * p * (3 - 2 * p);
+            const wave = Math.sin(p * Math.PI * 1.4 - 0.35);
+            if (branch === 0) {
+              u = localF * (5.2 + 5.8 * split) + 6 * split;
+              v = -8 + localF * (8.5 + 13 * split) - 66 * split + wave * 11 * p;
+            } else if (branch === 1) {
+              const pinch = Math.sin(p * Math.PI) * 0.34;
+              u = localF * (4.8 + 3.2 * split);
+              v = 10 * split + localF * (8.2 * (1 - pinch) + 14 * Math.pow(p, 1.2)) + Math.sin(p * Math.PI * 1.2) * 8 * p;
+            } else {
+              u = localF * (5.2 + 5.8 * split) - 4 * split;
+              v = 10 + localF * (8.5 + 14 * split) + 108 * split - wave * 10 * p;
+            }
+          } else {
+            const midT = (w - wEnter) / (wExit - wEnter);
+            const ripple = Math.sin(midT * Math.PI * 2 + f * 0.85) * 1.05;
+            u = f * 7.4 + ripple * 0.4;
+            v = f * 12.2 + ripple;
+          }
+
+          const sp = proj(u, v, w);
+          pts.push({ x: sp.x, y: sp.y, w, s: 0 });
+        }
+
+        let totalLen = 0;
+        for (let k = 1; k < pts.length; k++) {
+          totalLen += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+          pts[k].s = totalLen;
+        }
+        strands.push({ idx: i, branch, f, pts, totalLen, speed: 0.13 + (i % 5) * 0.012, phase: (i * 0.21) % 1 });
+      }
+      return { W, H, s, halfW, halfH, holeR, spacing, plateDefs, proj, strands };
+    }
+
+    function getChamferPerim(halfW: number, halfH: number, c: number): [number, number][] {
+      return [
+        [-halfW + c, -halfH],
+        [halfW - c, -halfH],
+        [halfW, -halfH + c],
+        [halfW, halfH - c],
+        [halfW - c, halfH],
+        [-halfW + c, halfH],
+        [-halfW, halfH - c],
+        [-halfW, -halfH + c],
+      ];
+    }
+
+    function tracePoly(c: CanvasRenderingContext2D, proj: Geom['proj'], pts2d: [number, number][], w: number) {
+      pts2d.forEach(([u, v], i) => {
+        const p = proj(u, v, w);
+        if (i === 0) c.moveTo(p.x, p.y);
+        else c.lineTo(p.x, p.y);
+      });
+      c.closePath();
+    }
+
+    function tracePlateCircle(c: CanvasRenderingContext2D, proj: Geom['proj'], cu: number, cv: number, radius: number, w: number, ccw = false) {
+      const steps = 52;
+      for (let k = 0; k <= steps; k++) {
+        const frac = k / steps;
+        const a = ccw ? -frac * Math.PI * 2 : frac * Math.PI * 2;
+        const p = proj(cu + Math.cos(a) * radius, cv + Math.sin(a) * radius, w);
+        if (k === 0) c.moveTo(p.x, p.y);
+        else c.lineTo(p.x, p.y);
+      }
+      c.closePath();
+    }
+
+    function bakePlates() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const { W, H, halfW, halfH, holeR, plateDefs, proj } = geom;
+      const perim = getChamferPerim(halfW, halfH, 10);
+      const innerPerim = getChamferPerim(halfW - 3.6, halfH - 3.6, 8);
+      const pal = palette;
+
+      bakedPlates = plateDefs.map((pd) => {
+        const backC = document.createElement('canvas');
+        backC.width = Math.round(W * dpr); backC.height = Math.round(H * dpr);
+        const bc = backC.getContext('2d')!; bc.scale(dpr, dpr);
+
+        const frontC = document.createElement('canvas');
+        frontC.width = Math.round(W * dpr); frontC.height = Math.round(H * dpr);
+        const fc = frontC.getContext('2d')!; fc.scale(dpr, dpr);
+
+        const o = pd.isOrange;
+        const edgeCol = o ? pal.orangeEdge : pal.steelEdge;
+        const edgeHi = o ? pal.orangeHi : pal.steelHi;
+        const edgeDim = o ? pal.orangeDim : pal.steelDim;
+
+        const n = perim.length;
+        for (let k = 0; k < n; k++) {
+          const [u0, v0] = perim[k];
+          const [u1, v1] = perim[(k + 1) % n];
+          const f0 = proj(u0, v0, pd.wFront), f1 = proj(u1, v1, pd.wFront);
+          const b0 = proj(u0, v0, pd.wBack), b1 = proj(u1, v1, pd.wBack);
+          const cross = (f1.x - f0.x) * (b0.y - f0.y) - (f1.y - f0.y) * (b0.x - f0.x);
+          if (cross < -0.5) {
+            const du = u1 - u0, dv = v1 - v0;
+            const len = Math.hypot(du, dv) || 1;
+            const nv = -du / len;
+            bc.beginPath();
+            bc.moveTo(f0.x, f0.y); bc.lineTo(b0.x, b0.y); bc.lineTo(b1.x, b1.y); bc.lineTo(f1.x, f1.y);
+            bc.closePath();
+            if (nv < -0.85) bc.fillStyle = o ? pal.orangeSideTop : pal.steelSideTop;
+            else if (nv < -0.15) bc.fillStyle = o ? pal.orangeSideMid : pal.steelSideMid;
+            else bc.fillStyle = o ? pal.orangeSideBot : pal.steelSideBot;
+            bc.fill();
+            bc.strokeStyle = nv < -0.15 ? edgeHi : edgeCol;
+            bc.lineWidth = 1.0;
+            bc.stroke();
+          }
+        }
+
+        bc.save();
+        bc.beginPath(); tracePlateCircle(bc, proj, 0, 0, holeR, pd.wFront, false); bc.clip();
+        bc.beginPath();
+        tracePlateCircle(bc, proj, 0, 0, holeR + 1, pd.wFront, false);
+        tracePlateCircle(bc, proj, 0, 0, holeR, pd.wBack, true);
+        bc.fillStyle = o ? pal.orangeHoleBg : pal.steelHoleBg;
+        bc.fill('evenodd');
+
+        bc.save();
+        bc.beginPath();
+        tracePlateCircle(bc, proj, 0, 0, holeR, pd.wFront, false);
+        tracePlateCircle(bc, proj, 0, 0, holeR, pd.wBack, true);
+        bc.clip('evenodd');
+        bc.strokeStyle = edgeDim;
+        bc.lineWidth = 0.75;
+        for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+          const p0 = proj(Math.cos(a) * holeR, Math.sin(a) * holeR, pd.wFront);
+          const p1 = proj(Math.cos(a) * holeR, Math.sin(a) * holeR, pd.wBack);
+          bc.beginPath(); bc.moveTo(p0.x, p0.y); bc.lineTo(p1.x, p1.y); bc.stroke();
+        }
+        bc.restore();
+
+        bc.strokeStyle = edgeCol;
+        bc.lineWidth = 0.9;
+        bc.beginPath(); tracePlateCircle(bc, proj, 0, 0, holeR, pd.wBack, false); bc.stroke();
+        bc.restore();
+
+        fc.save();
+        fc.beginPath();
+        tracePoly(fc, proj, perim, pd.wFront);
+        tracePlateCircle(fc, proj, 0, 0, holeR, pd.wFront, true);
+        const pTL = proj(-halfW, -halfH, pd.wFront), pBR = proj(halfW, halfH, pd.wFront);
+        const faceGrad = fc.createLinearGradient(pTL.x, pTL.y, pBR.x, pBR.y);
+        if (o) { faceGrad.addColorStop(0, pal.orangeFaceA); faceGrad.addColorStop(1, pal.orangeFaceB); }
+        else { faceGrad.addColorStop(0, pal.steelFaceA); faceGrad.addColorStop(1, pal.steelFaceB); }
+        fc.fillStyle = faceGrad;
+        fc.fill('evenodd');
+        fc.clip('evenodd');
+
+        fc.strokeStyle = edgeDim;
+        fc.lineWidth = 0.9;
+        fc.beginPath(); tracePoly(fc, proj, innerPerim, pd.wFront); fc.stroke();
+        fc.beginPath(); tracePlateCircle(fc, proj, 0, 0, holeR + 5.2, pd.wFront, false); fc.stroke();
+
+        fc.strokeStyle = edgeHi;
+        fc.lineWidth = 1.0;
+        for (const ang of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+          const p0 = proj(Math.cos(ang) * (holeR + 2), Math.sin(ang) * (holeR + 2), pd.wFront);
+          const p1 = proj(Math.cos(ang) * (holeR + 8), Math.sin(ang) * (holeR + 8), pd.wFront);
+          fc.beginPath(); fc.moveTo(p0.x, p0.y); fc.lineTo(p1.x, p1.y); fc.stroke();
+        }
+
+        const boltU = halfW - 11, boltV = halfH - 12;
+        for (const [bu, bv] of [[-boltU, -boltV], [boltU, -boltV], [boltU, boltV], [-boltU, boltV]]) {
+          fc.beginPath(); tracePlateCircle(fc, proj, bu, bv, 3.8, pd.wFront, false);
+          fc.fillStyle = pal.steelBoltBg; fc.fill();
+          fc.strokeStyle = edgeCol; fc.lineWidth = 1.0; fc.stroke();
+          fc.beginPath(); tracePlateCircle(fc, proj, bu, bv, 1.2, pd.wFront, false);
+          fc.fillStyle = edgeHi; fc.fill();
+        }
+        fc.restore();
+
+        fc.strokeStyle = edgeHi;
+        fc.lineWidth = 1.25;
+        fc.lineJoin = 'miter';
+        fc.beginPath(); tracePoly(fc, proj, perim, pd.wFront); fc.stroke();
+        fc.beginPath(); tracePlateCircle(fc, proj, 0, 0, holeR, pd.wFront, false); fc.stroke();
+
+        return { backCanvas: backC, frontCanvas: frontC };
+      });
+    }
+
+    function drawSignalSlice(wMin: number, wMax: number, timeSec: number) {
+      if (!ctx) return;
+      const { strands, s } = geom;
+      const pal = palette;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(0.85, 1.05 * s);
+      ctx.strokeStyle = pal.strandBase;
+      ctx.beginPath();
+      for (let si = 0; si < strands.length; si++) {
+        const pts = strands[si].pts;
+        let drawing = false;
+        for (let k = 0; k < pts.length; k++) {
+          const pt = pts[k];
+          if (pt.w >= wMin && pt.w <= wMax) {
+            if (!drawing) {
+              if (k > 0 && pts[k - 1].w < wMin) {
+                const prev = pts[k - 1];
+                const frac = (wMin - prev.w) / (pt.w - prev.w);
+                ctx.moveTo(prev.x + (pt.x - prev.x) * frac, prev.y + (pt.y - prev.y) * frac);
+                ctx.lineTo(pt.x, pt.y);
+              } else ctx.moveTo(pt.x, pt.y);
+              drawing = true;
+            } else ctx.lineTo(pt.x, pt.y);
+          } else if (drawing) {
+            if (k > 0 && pt.w > wMax) {
+              const prev = pts[k - 1];
+              const frac = (wMax - prev.w) / (pt.w - prev.w);
+              ctx.lineTo(prev.x + (pt.x - prev.x) * frac, prev.y + (pt.y - prev.y) * frac);
+            }
+            drawing = false;
+          }
+        }
+      }
+      ctx.stroke();
+
+      if (!reducedMotion) {
+        ctx.save();
+        ctx.lineWidth = Math.max(1.05, 1.35 * s);
+        ctx.strokeStyle = pal.strandGlow;
+        for (let si = 0; si < strands.length; si++) {
+          const st = strands[si], pts = st.pts;
+          const p1 = ((timeSec * st.speed + st.phase) % 1.25) - 0.12;
+          const p2 = ((timeSec * st.speed + st.phase + 0.62) % 1.25) - 0.12;
+          for (const hp of [p1, p2]) {
+            const sStart = (hp - 0.22) * st.totalLen, sEnd = hp * st.totalLen;
+            if (sEnd <= 0 || sStart >= st.totalLen) continue;
+            ctx.beginPath();
+            let active = false;
+            for (let k = 0; k < pts.length; k++) {
+              const pt = pts[k];
+              if (pt.w >= wMin && pt.w <= wMax && pt.s >= sStart && pt.s <= sEnd) {
+                if (!active) { ctx.moveTo(pt.x, pt.y); active = true; }
+                else ctx.lineTo(pt.x, pt.y);
+              } else if (active) active = false;
+            }
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        if (bursts.length > 0) {
+          ctx.save();
+          ctx.shadowColor = pal.burstShadow;
+          ctx.shadowBlur = 8 * s;
+          ctx.lineWidth = Math.max(1.5, 2.0 * s);
+          ctx.strokeStyle = pal.burstColor;
+          for (const b of bursts) {
+            const prog = (timeSec - b.t0) / b.dur;
+            if (prog < 0 || prog > 1.28) continue;
+            for (let si = 0; si < strands.length; si++) {
+              const st = strands[si], pts = st.pts;
+              const stagger = Math.abs(st.f) * 0.05 + (si % 3) * 0.014;
+              const hp = prog * 1.24 - stagger;
+              const sEnd = hp * st.totalLen, sStart = (hp - 0.19) * st.totalLen;
+              if (sEnd <= 0 || sStart >= st.totalLen) continue;
+              ctx.beginPath();
+              let active = false;
+              for (let k = 0; k < pts.length; k++) {
+                const pt = pts[k];
+                if (pt.w >= wMin && pt.w <= wMax && pt.s >= sStart && pt.s <= sEnd) {
+                  if (!active) { ctx.moveTo(pt.x, pt.y); active = true; }
+                  else ctx.lineTo(pt.x, pt.y);
+                } else if (active) active = false;
+              }
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawGuides() {
+      if (!ctx) return;
+      const { proj, halfW, halfH, spacing, s } = geom;
+      const w1 = -spacing, w3 = spacing;
+
+      ctx.save();
+      ctx.strokeStyle = palette.guideStroke;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      const tA = proj(-halfW, -halfH, w1 - 22), tB = proj(-halfW, -halfH, w3 + 34);
+      ctx.beginPath(); ctx.moveTo(tA.x, tA.y); ctx.lineTo(tB.x, tB.y); ctx.stroke();
+      const bA = proj(halfW, halfH, w1 + 8), bB = proj(halfW, halfH, w3 + 38);
+      ctx.beginPath(); ctx.moveTo(bA.x, bA.y); ctx.lineTo(bB.x, bB.y); ctx.stroke();
+      ctx.setLineDash([]);
+
+      const crosses = [
+        proj(-halfW - 24, 0, w1),
+        proj(halfW * 0.45, -halfH - 20, w1 + 18),
+        proj(halfW * 0.8, -halfH - 14, w3 + 20),
+        proj(halfW * 0.85, halfH + 20, w3 + 10),
+      ];
+      ctx.strokeStyle = palette.crossStroke;
+      ctx.lineWidth = 1.05;
+      const arm = 4.4 * Math.max(0.75, s);
+      for (const cr of crosses) {
+        ctx.beginPath();
+        ctx.moveTo(cr.x - arm, cr.y); ctx.lineTo(cr.x + arm, cr.y);
+        ctx.moveTo(cr.x, cr.y - arm); ctx.lineTo(cr.x, cr.y + arm);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawForegroundLabels() {
+      if (!ctx) return;
+      const { W, H, proj, halfH, plateDefs, strands } = geom;
+      const pal = palette;
+
+      ctx.save();
+      ctx.font = `500 12px "Geist Mono Variable", ui-monospace, monospace`;
+      ctx.textBaseline = 'middle';
+
+      ctx.textAlign = 'center';
+      plateDefs.forEach((pd, i) => {
+        const p = proj(14, halfH + 22, pd.wFront);
+        const lbl = PLATE_LABELS[i];
+        const tw = ctx.measureText(lbl).width;
+        const py = Math.min(H - 28, p.y);
+        ctx.fillStyle = pal.tagBg;
+        ctx.beginPath();
+        ctx.roundRect(p.x - tw / 2 - 5, py - 9, tw + 10, 18, 3);
+        ctx.fill();
+        ctx.fillStyle = pd.isOrange ? pal.tagOrange : pal.tagText;
+        ctx.fillText(lbl, p.x, py + 0.5);
+      });
+
+      const branchIdx = [2, 7, 12];
+      ctx.textAlign = 'right';
+      const minY = 38;
+      const maxY = H - 50;
+      let prevY = -Infinity;
+      branchIdx.forEach((si, b) => {
+        const pts = strands[si].pts;
+        let anchor = pts[pts.length - 1];
+        for (let k = pts.length - 1; k >= 0; k--) {
+          if (pts[k].x <= W - 16) { anchor = pts[k]; break; }
+        }
+        const lbl = OUTPUTS[b];
+        const tw = ctx.measureText(lbl).width;
+        const px = 9, bh = 24;
+        const rx = W - 14;
+        let ry = Math.min(maxY, Math.max(minY, anchor.y));
+        if (ry - prevY < 42) ry = Math.min(maxY, prevY + 42);
+        prevY = ry;
+
+        ctx.fillStyle = pal.pillBg;
+        ctx.strokeStyle = pal.pillStroke;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(rx - tw - px * 2, ry - bh / 2, tw + px * 2, bh, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pal.pillText;
+        ctx.fillText(lbl, rx - px, ry + 0.5);
+      });
+      ctx.restore();
+    }
+
+    function renderLoop(nowMs: number) {
+      if (!ctx || !geom) return;
+      const timeSec = nowMs * 0.001;
+      const { W, H, plateDefs } = geom;
+
+      if (!reducedMotion && timeSec - lastAutoBurst > 6.0) {
+        lastAutoBurst = timeSec;
+        bursts.push({ t0: timeSec, dur: 1.75 });
+      }
+      bursts = bursts.filter((b) => timeSec - b.t0 < b.dur * 1.35);
+
+      ctx.fillStyle = palette.bg;
+      ctx.fillRect(0, 0, W, H);
+      drawGuides();
+
+      const [p0, p1, p2] = plateDefs;
+      drawSignalSlice(p2.wBack, Infinity, timeSec);
+      ctx.drawImage(bakedPlates[2].backCanvas, 0, 0, W, H);
+      drawSignalSlice(p2.wFront, p2.wBack, timeSec);
+      ctx.drawImage(bakedPlates[2].frontCanvas, 0, 0, W, H);
+
+      drawSignalSlice(p1.wBack, p2.wFront, timeSec);
+      ctx.drawImage(bakedPlates[1].backCanvas, 0, 0, W, H);
+      drawSignalSlice(p1.wFront, p1.wBack, timeSec);
+      ctx.drawImage(bakedPlates[1].frontCanvas, 0, 0, W, H);
+
+      drawSignalSlice(p0.wBack, p1.wFront, timeSec);
+      ctx.drawImage(bakedPlates[0].backCanvas, 0, 0, W, H);
+      drawSignalSlice(p0.wFront, p0.wBack, timeSec);
+      ctx.drawImage(bakedPlates[0].frontCanvas, 0, 0, W, H);
+
+      drawSignalSlice(-Infinity, p0.wFront, timeSec);
+      drawForegroundLabels();
+      requestAnimationFrame(renderLoop);
+    }
+
+    function resize() {
+      if (!canvas || !wrap || !ctx) return;
+      const rect = wrap.getBoundingClientRect();
+      const W = Math.max(280, Math.round(rect.width));
+      const H = Math.max(290, Math.round(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      geom = computeGeometry(W, H);
+      bakePlates();
+    }
+
+    function syncTheme() {
+      const next =
+        document.documentElement.dataset.theme === 'dark' ? DARK_PALETTE : IVORY_PALETTE;
+      if (next !== palette) {
+        palette = next;
+        if (geom) bakePlates();
+      }
+    }
+
+    new MutationObserver(syncTheme).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+
+    wrap.addEventListener('click', () => {
+      const nowSec = performance.now() * 0.001;
+      lastAutoBurst = nowSec;
+      bursts.push({ t0: nowSec, dur: 1.5 });
+      const st = document.getElementById('docs-cad-status');
+      if (st) {
+        st.textContent = 'Example · running doc.prep';
+        window.setTimeout(() => {
+          st.textContent = 'Example · us-east';
+        }, 1250);
+      }
+    });
+
+    new ResizeObserver(resize).observe(wrap);
+    resize();
+    bursts.push({ t0: performance.now() * 0.001 - 0.1, dur: 1.6 });
+    requestAnimationFrame(renderLoop);
+  })();
+</script>

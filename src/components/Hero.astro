@@ -1,0 +1,87 @@
+---
+import { LinkButton } from '@astrojs/starlight/components';
+import DocsCadHero from './DocsCadHero.astro';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+
+const hasTrailingPeriod = typeof title === 'string' && title.endsWith('.');
+const titleStem = hasTrailingPeriod ? title.slice(0, -1) : title;
+---
+
+<section class="rf-hero-plate" aria-labelledby="_top">
+  <span class="rf-hero-cross rf-hero-cross-tl" aria-hidden="true"></span>
+  <span class="rf-hero-cross rf-hero-cross-tr" aria-hidden="true"></span>
+  <span class="rf-hero-cross rf-hero-cross-bl" aria-hidden="true"></span>
+  <span class="rf-hero-cross rf-hero-cross-br" aria-hidden="true"></span>
+
+  <div class="rf-hero-grid">
+    <div class="rf-hero-copy">
+      <div class="rf-hero-eyebrow">
+        <span class="rf-hero-eyebrow-dot" aria-hidden="true"></span>
+        <span>DOCS · REST V1 · REMOTE MCP · @RUNFORM/SDK</span>
+      </div>
+
+      <h1 id="_top" data-page-title class="rf-hero-title">
+        {titleStem}{hasTrailingPeriod && <span class="rf-hero-dot">.</span>}
+      </h1>
+
+      {tagline && <p class="rf-hero-tagline">{tagline}</p>}
+
+      {actions.length > 0 && (
+        <div class="rf-hero-actions">
+          {actions.map(({ attrs = {}, icon, link: href, text, variant }) => (
+            <LinkButton {href} {variant} icon={icon?.name} {...attrs}>
+              {text}
+            </LinkButton>
+          ))}
+        </div>
+      )}
+
+      <div class="rf-hero-cmd-row">
+        <button
+          id="docs-copy-sdk"
+          type="button"
+          class="rf-hero-cmd"
+          title="Copy npm install command"
+        >
+          <span class="rf-hero-cmd-prompt">$</span>
+          <span>npm i @runform/sdk</span>
+          <span id="docs-copy-sdk-lbl" class="rf-hero-cmd-copy">copy</span>
+        </button>
+        <a href="/openapi.yaml" class="rf-hero-mini-link">/openapi.yaml</a>
+        <a href="/llms.txt" class="rf-hero-mini-link">/llms.txt</a>
+      </div>
+    </div>
+
+    <DocsCadHero />
+  </div>
+
+  <div class="rf-hero-rail">
+    <div class="rf-hero-rail-cell">
+      <span class="rf-hero-rail-key">REST API V1</span>
+      <a href="/reference/rest-api/" class="rf-hero-rail-val">api.runform.dev/v1</a>
+    </div>
+    <div class="rf-hero-rail-cell">
+      <span class="rf-hero-rail-key">REMOTE MCP</span>
+      <a href="/guides/mcp/" class="rf-hero-rail-val">mcp.runform.dev/mcp</a>
+    </div>
+    <div class="rf-hero-rail-cell">
+      <span class="rf-hero-rail-key">ISOLATION &amp; STORAGE</span>
+      <a href="/getting-started/concepts/" class="rf-hero-rail-val rf-hero-rail-exec">Single-use microVM · Zero-storage</a>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.getElementById('docs-copy-sdk')?.addEventListener('click', () => {
+    navigator.clipboard?.writeText('npm i @runform/sdk');
+    const lbl = document.getElementById('docs-copy-sdk-lbl');
+    if (lbl) {
+      lbl.textContent = 'copied';
+      window.setTimeout(() => {
+        lbl.textContent = 'copy';
+      }, 1400);
+    }
+  });
+</script>
