@@ -1,0 +1,32 @@
+---
+title: Subprocessors
+description: Third-party infrastructure subprocessors powering Runform's API, Remote MCP server, and isolated execution environment.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform uses a minimal set of third-party infrastructure subprocessors to operate the Runform API, Stateless Remote MCP server, and isolated execution environment.
+
+## Active Infrastructure Subprocessors
+
+| Subprocessor | Purpose / Service Provided | Customer Data Processed | Processing Location |
+| :--- | :--- | :--- | :--- |
+| **Google Cloud Platform (Google LLC)** | Control-plane API/MCP hosting, managed relational database, secret management, container registry, isolated execution compute, and operational logs | Account & API key metadata, job/billing metadata, encrypted BYO storage credentials, transient in-memory job execution inside single-use microVMs | United States (`us-east`) |
+| **Cloudflare, Inc.** | Short-lived ephemeral object storage for staged uploads and `ephemeral`/`inline` outputs, authoritative DNS, and public documentation hosting | Transient customer upload and output bytes (only when using Runform ephemeral staging/outputs; bypassed when using BYO `presigned_put` or `s3_prefix`), automatically purged by active TTL sweep and 24-hour lifecycle policy | North America / Cloudflare global edge (DNS & docs) |
+| **Synadia Communications, Inc. (Synadia Cloud)** | Managed messaging layer between control plane and execution workers | Job identifiers, scheduling/cancellation signals, and signed settlement metadata only—**no customer file bytes, document text, or BYO storage credentials** | United States |
+
+## Planned Subprocessors (Not Yet Active in Private Beta)
+
+The following provider is not active during private beta and will be promoted to the active table (with advance notice to Enterprise customers) prior to activation:
+
+| Subprocessor | Planned Purpose | Data Processed |
+| :--- | :--- | :--- |
+| **Stripe, Inc.** | Subscription billing, invoicing, and payment processing for self-serve paid plans | Organization billing contact, invoice metadata, payment method tokens (no job files or pipeline content) |
+
+## Zero-Storage Option
+
+Customers using **BYO input URLs** (or presigned GETs) together with **BYO output destinations** (`presigned_put`, `presigned_put_batch`, or `s3_prefix`) stream files directly between customer-controlled storage and single-use execution microVMs without persisting customer file bytes in Cloudflare ephemeral storage. See [BYO Storage & Webhooks](/guides/storage-and-webhooks/).
+
+<Aside type="note">
+  **Change notifications:** For Enterprise customers with an executed Data Processing Addendum (DPA), Runform provides at least **30 days’ advance written notice** before authorizing any new subprocessor to process Customer Personal Data. To subscribe to subprocessor updates or request a DPA, email [security@runform.dev](mailto:security@runform.dev).
+</Aside>

@@ -120,6 +120,15 @@ export default defineConfig({
             { label: 'Machine Discovery (/llms.txt)', slug: 'reference/discovery' },
           ],
         },
+        {
+          label: 'Trust',
+          items: [
+            { label: 'Security Overview', slug: 'trust/security-overview' },
+            { label: 'Data Flow & Retention', slug: 'trust/data-flow-and-retention' },
+            { label: 'Subprocessors', slug: 'trust/subprocessors' },
+            { label: 'Vulnerability Disclosure', slug: 'trust/vulnerability-disclosure' },
+          ],
+        },
       ],
     }),
   ],

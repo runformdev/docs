@@ -1,0 +1,65 @@
+---
+title: Data Flow & Retention
+description: Exact pipeline data flow, encryption boundaries, ephemeral TTL windows, log redaction, and offboarding deletion commitments.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform is built as a **transient processing plane**, not long-term file storage. This page documents where customer bytes travel, what metadata is stored, and how quickly temporary objects expire.
+
+## End-to-End Data Flow
+
+```text
+Customer App / Agent
+  │
+  ├─(HTTPS/TLS)──▶ Runform Control Plane (api.runform.dev / mcp.runform.dev)
+  │                  • Validates DAG, key policy, spend caps, and URL safety
+  │                  • Stores ONLY redacted job metadata + encrypted dispatch payload
+  │                  • Never stores document text or output file bytes in the database
+  │
+  └─(Optional local upload via presigned PUT)──▶ Short-Lived Staging Storage (2h TTL)
+                                                       │
+  Customer Bucket (S3 / R2 / GCS) ◀──(BYO direct)──┐   │
+                                                    ▼   ▼
+                                        Mediated Egress & Storage Relay
+                                        (SSRF filtering, credentials isolated here)
+                                                       │
+                                                       ▼
+                                        Single-Use Hardware-Isolated microVM
+                                        (FFmpeg, LibreOffice, Poppler, Chromium)
+                                        • No direct outbound internet
+                                        • Ephemeral workspace destroyed on exit
+                                                       │
+                                                       ▼
+  Customer Bucket (presigned_put / s3_prefix) ◀── Zero-storage direct stream
+  OR Short-Lived Ephemeral Storage (<= 1h TTL) ◀── Signed download URL / inline hydration
+```
+
+## Data Classification & Retention Matrix
+
+| Data Category | Where Stored | Encryption | Retention / Deletion |
+| :--- | :--- | :--- | :--- |
+| **Customer input files (BYO `url`)** | Never stored by Runform; streamed directly into single-use microVM workspace | TLS in transit; microVM workspace destroyed on exit | **0 seconds** after job completes |
+| **Customer input files (`upload_id` via `/v1/uploads/presign`)** | Ephemeral object storage | TLS in transit; encrypted at rest | Presigned PUT valid **15 minutes**; object expires after **2 hours** (auto-extended while attached to an active job); actively deleted on 60s sweep + 24h bucket lifecycle fallback |
+| **Customer inline inputs (`inline_text` / `inline_base64`, ≤ 5 MB)** | Ephemeral object storage (never in database) | TLS in transit; encrypted at rest | Expires automatically after job completion window; actively deleted on 60s sweep + 24h lifecycle fallback |
+| **Customer outputs (`presigned_put`, `presigned_put_batch`, `s3_prefix`)** | **Customer’s own bucket only** (zero-storage pass-through) | TLS in transit; zero persistence in Runform storage | **0 seconds** in Runform storage |
+| **Customer outputs (`ephemeral` / `inline`)** | Ephemeral object storage (never in database; `inline` hydrated on read only while unexpired) | TLS in transit; encrypted at rest | `ttl_sec`: **60s minimum, 3600s (1 hour) default/maximum**; optional immediate `purge_on_read: true` on synchronous `wait` calls without webhooks; active 60s sweep + 24h lifecycle fallback |
+| **Job & billing metadata** (job ID, op names, status, timings, `vCPU-sec`, artifact SHA-256 & byte size) | Control-plane database | TLS in transit; encrypted at rest | Retained for billing, audit, and idempotency history; deleted upon account termination request |
+| **Idempotency records** | Control-plane database (hashed canonical request + job reference; presigned query tokens stripped) | TLS in transit; encrypted at rest | **24-hour** lookup window |
+| **BYO storage connection credentials (`conn_*`)** | Control-plane database (omitted from API reads; never mounted into microVMs) | Application-level **AES-256-GCM envelope encryption** + storage encryption at rest | Retained until revoked via `DELETE /v1/connections/{conn_id}` (revocation blocks future use immediately) |
+| **Webhook URLs & signing secrets (`whsec_*`)** | Raw target URLs envelope-encrypted until terminal delivery; delivery logs store **redacted URLs** (query strings & credentials stripped) | Application-level **AES-256-GCM envelope encryption** | Signing secrets rotatable on demand (`POST /v1/webhooks/secret/rotate`); raw target URLs cleared after terminal delivery |
+| **API keys (`runform_live_*`, `runform_agent_*`)** | Control-plane database | Stored strictly as **SHA-256 hashes** (plaintext shown once at creation) | Active until revoked immediately via `DELETE /v1/keys/{key_id}` |
+
+## Operational Logs & Redaction
+
+- Application and access logs never record plaintext API keys, BYO storage credentials, webhook signing secrets, or customer document/media payloads.
+- Presigned URLs and webhook URLs have query strings and embedded userinfo stripped before being saved to job records or webhook delivery logs.
+- Error responses sanitize network diagnostics so internal hostnames, private IP addresses, and infrastructure details are never exposed.
+
+<Aside type="note">
+  **No AI model training:** Runform never uses customer files, extracted text, rendered media, or pipeline metadata to train, fine-tune, or evaluate AI/ML models.
+</Aside>
+
+## Deletion & Offboarding
+
+Upon written offboarding request to [security@runform.dev](mailto:security@runform.dev), Runform revokes all active organization keys, purges stored encrypted connection credentials and webhook secrets, and removes organization records from active control-plane systems within **30 days** (excluding minimal billing/tax records required by law).
