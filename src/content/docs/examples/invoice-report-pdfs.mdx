@@ -1,0 +1,217 @@
+---
+title: Invoice & Report PDFs
+description: Render styled HTML templates into paginated PDFs offline inside single-use Headless Chromium microVMs and deliver via ephemeral links or presigned PUT URLs.
+sidebar:
+  label: Invoice & Report PDFs
+  order: 2
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+`browser.render_pdf` runs Headless Chromium inside a single-use, hardware-isolated microVM. When you pass HTML directly via `inline_text` (or `upload_id`), Chromium runs **offline by default** (`allow_external_assets: false`)—preventing untrusted template fields from triggering unexpected outbound network requests and working even on fail-closed `runform_agent_` keys with `allow_external_egress: false`.
+
+## Offline HTML to Paginated PDF
+
+Inline your CSS (and any small SVG logos or data URIs) directly inside the HTML payload so rendering is fast, deterministic, and completely offline.
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+```ts title="render-invoice.ts"
+import { Runform, type OutputArtifact } from '@runform/sdk';
+
+const runform = new Runform({
+  apiKey: process.env.RUNFORM_API_KEY!,
+});
+
+interface InvoiceData {
+  invoiceNumber: string;
+  customerName: string;
+  issuedDate: string;
+  lineItems: Array<{ description: string; qty: number; unitPrice: string; total: string }>;
+  subtotal: string;
+  total: string;
+}
+
+function buildInvoiceHtml(inv: InvoiceData): string {
+  const rows = inv.lineItems
+    .map(
+      (item) => `
+      <tr>
+        <td>${item.description}</td>
+        <td class="num">${item.qty}</td>
+        <td class="num">${item.unitPrice}</td>
+        <td class="num">${item.total}</td>
+      </tr>`,
+    )
+    .join('');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    @page { size: Letter; margin: 0.6in; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; }
+    header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 16px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .meta { text-align: right; font-size: 13px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; margin-top: 28px; font-size: 14px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    th { background: #f8fafc; font-weight: 600; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .summary { margin-top: 24px; margin-left: auto; width: 260px; font-size: 14px; }
+    .summary-row { display: flex; justify-content: space-between; padding: 6px 0; }
+    .summary-total { font-weight: 700; font-size: 16px; border-top: 2px solid #0f172a; padding-top: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Invoice #${inv.invoiceNumber}</h1>
+      <p>Billed to ${inv.customerName}</p>
+    </div>
+    <div class="meta">
+      <div>Issued: ${inv.issuedDate}</div>
+      <div>Status: Paid</div>
+    </div>
+  </header>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Description</th>
+        <th class="num">Qty</th>
+        <th class="num">Unit Price</th>
+        <th class="num">Total</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+
+  <div class="summary">
+    <div class="summary-row"><span>Subtotal</span><span>${inv.subtotal}</span></div>
+    <div class="summary-row summary-total"><span>Total Due</span><span>${inv.total}</span></div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function generateInvoicePdf(
+  inv: InvoiceData,
+  presignedPutUrl?: string,
+) {
+  const html = buildInvoiceHtml(inv);
+
+  const job = await runform.renderPdf(
+    html,
+    {
+      paper_format: 'Letter',
+      print_background: true,
+      prefer_css_page_size: true,
+      margins: { top: '0.5in', right: '0.5in', bottom: '0.5in', left: '0.5in' },
+    },
+    {
+      wait: 30,
+      // Deterministic key per invoice revision prevents duplicate billing on retry
+      idempotencyKey: `invoice-pdf-${inv.invoiceNumber}-v1`,
+      // Stream directly to your own S3/R2/GCS bucket when presignedPutUrl is provided,
+      // or fall back to a short-lived signed download URL
+      outputDefaults: presignedPutUrl
+        ? { type: 'presigned_put', url: presignedPutUrl }
+        : { type: 'ephemeral', ttl_sec: 900 },
+    },
+  );
+
+  const pdf = job.outputs?.pdf as OutputArtifact | undefined;
+  return {
+    jobId: job.id,
+    sizeBytes: pdf?.size_bytes,
+    sha256: pdf?.sha256,
+    downloadUrl: pdf?.download_url, // Present for ephemeral; omitted for presigned_put
+    billedVcpuSec: job.billing.billed_vcpu_sec,
+  };
+}
+```
+  </TabItem>
+  <TabItem label="curl (REST v1)">
+```bash
+# Optional: pass your own S3/R2/GCS presigned PUT URL for zero-storage delivery
+PRESIGNED_PUT_URL="https://storage.example.com/invoices/1042.pdf?X-Amz-Signature=EXAMPLE"
+
+# 1. Free dry-run check before reserving quota
+curl -fsS -X POST https://api.runform.dev/v1/validate \
+  -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"inputs\": {
+      \"invoice\": {
+        \"inline_text\": \"<!doctype html><html><body><h1>Invoice #1042</h1><p>Total: \$29.00</p></body></html>\",
+        \"filename\": \"invoice-1042.html\"
+      }
+    },
+    \"steps\": [
+      {
+        \"id\": \"pdf\",
+        \"op\": \"browser.render_pdf\",
+        \"input\": \"\$inputs.invoice\",
+        \"params\": {
+          \"paper_format\": \"Letter\",
+          \"print_background\": true,
+          \"margins\": { \"top\": \"0.5in\", \"right\": \"0.5in\", \"bottom\": \"0.5in\", \"left\": \"0.5in\" }
+        }
+      }
+    ],
+    \"outputs\": {
+      \"pdf\": {
+        \"from\": \"\$steps.pdf.output\",
+        \"destination\": { \"type\": \"presigned_put\", \"url\": \"${PRESIGNED_PUT_URL}\" }
+      }
+    }
+  }" | jq '{valid, resolved_tier, resolved_timeout_sec, max_hold_vcpu_sec}'
+
+# 2. Submit synchronously (wait=30s) with deterministic Idempotency-Key
+curl -fsS -X POST https://api.runform.dev/v1/jobs \
+  -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: invoice-pdf-1042-v1" \
+  -d "{
+    \"wait\": 30,
+    \"inputs\": {
+      \"invoice\": {
+        \"inline_text\": \"<!doctype html><html><body><h1>Invoice #1042</h1><p>Total: \$29.00</p></body></html>\",
+        \"filename\": \"invoice-1042.html\"
+      }
+    },
+    \"steps\": [
+      {
+        \"id\": \"pdf\",
+        \"op\": \"browser.render_pdf\",
+        \"input\": \"\$inputs.invoice\",
+        \"params\": {
+          \"paper_format\": \"Letter\",
+          \"print_background\": true,
+          \"margins\": { \"top\": \"0.5in\", \"right\": \"0.5in\", \"bottom\": \"0.5in\", \"left\": \"0.5in\" }
+        }
+      }
+    ],
+    \"outputs\": {
+      \"pdf\": {
+        \"from\": \"\$steps.pdf.output\",
+        \"destination\": { \"type\": \"presigned_put\", \"url\": \"${PRESIGNED_PUT_URL}\" }
+      }
+    }
+  }" | jq '{id, status, billing, outputs}'
+```
+  </TabItem>
+</Tabs>
+
+## Notes for Production Templates
+
+- **Escape user-provided strings** before interpolating them into HTML to avoid injecting unintended markup into reports.
+- **Avoid external fonts or CDN scripts** when running offline (`allow_external_assets: false`): embed fonts as base64 `@font-face` data URIs or use system fonts. If a template must load public HTTPS assets, set `"allow_external_assets": true` with an egress-enabled key.
+- **Multi-page tables & headers:** Use CSS `@page` rules, `thead { display: table-header-group; }`, and `break-inside: avoid` on invoice line groups so page breaks stay clean.
+- **Pairing PDF + preview thumbnail:** Add a second step (`browser.screenshot` with `format: "webp"`) referencing the same `$inputs.invoice` to produce both the PDF and a dashboard preview image in a single microVM run.
+
+<Aside type="note">
+  Remember that `presigned_put` requires `allow_external_egress: true` on the calling key. For keys with `allow_external_egress: false`, use `ephemeral` or an allowlisted `s3_prefix` connection instead.
+</Aside>
