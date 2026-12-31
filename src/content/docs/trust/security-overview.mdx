@@ -1,0 +1,46 @@
+---
+title: Security Overview
+description: Hardware-isolated single-use microVMs, zero-storage pass-through, envelope encryption, fail-closed agent keys, and compliance posture.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform executes native document, media, archive, and headless browser pipelines (`FFmpeg`, `LibreOffice`, `Poppler`, `cwebp`, and `Headless Chromium`) on behalf of customer applications and AI agents. Because these workloads frequently parse untrusted files, Runform is designed around strict hardware isolation, zero-storage pass-through, and fail-closed access controls.
+
+## Execution Isolation
+
+- **Single-use, hardware-isolated microVMs:** Every job executes inside its own dedicated, hardware-isolated microVM with strict CPU, memory, process, and workspace limits (`standard`: 2 vCPU / 2 GiB RAM; `heavy`: 4 vCPU / 8 GiB RAM).
+- **Zero state reuse:** When a job finishes, times out, fails, or is canceled, the microVM and its ephemeral workspace are immediately destroyed. No filesystem state, memory, or credentials are shared across jobs or tenants.
+- **No direct internet access inside the sandbox:** Job microVMs have no direct outbound network path. Permitted external input fetches, browser URL requests, and output uploads are mediated outside the execution sandbox under strict network egress rules.
+- **Private & internal network blocking:** All mediated URL fetches, browser navigations, presigned upload targets, BYO storage endpoints, and webhook deliveries reject private and internal network addresses (`422 SSRF_TARGET_BLOCKED`).
+
+## Zero-Storage Pass-Through & Data Minimization
+
+- **Direct-to-customer output streaming:** Stream outputs straight to your own S3, Cloudflare R2, or GCS buckets via `presigned_put`, `presigned_put_batch`, or prefix-locked `s3_prefix` connections—avoiding persistent Runform object storage altogether.
+- **No document text in our database:** Runform’s control-plane database stores only job metadata, step timings, billing ledger entries, and structural artifact descriptors (MIME type, byte size, SHA-256). Extracted text and rendered documents are never persisted in our database.
+- **Short-lived temporary storage:** When you use temporary presigned uploads or `ephemeral` / `inline` outputs, objects expire automatically and are purged shortly after expiry, backed by an independent 24-hour lifecycle fallback (see [Data Flow & Retention](/trust/data-flow-and-retention/)).
+- **No AI model training:** Runform does **not** use customer inputs, outputs, prompts, or pipeline metadata to train or evaluate AI/ML models.
+
+## Secrets, Credentials & Cryptography
+
+- **Encryption in transit:** All public API (`api.runform.dev`), Remote MCP (`mcp.runform.dev`), webhook, and storage connections enforce HTTPS / TLS 1.2+.
+- **Encryption at rest:** Control-plane databases and temporary object storage are encrypted at rest by the underlying cloud providers. Sensitive customer secrets—BYO storage credentials (`conn_*`), raw webhook URLs, and encrypted job dispatch payloads—receive additional application-level **AES-256-GCM envelope encryption**.
+- **Credentials stay out of the microVM:** Customer BYO storage credentials, presigned upload/download URLs, and webhook signing secrets are never mounted or exposed inside the execution sandbox.
+- **API key hashing & checksums:** API keys use distinct prefixes (`runform_live_*`, `runform_agent_*`) with a built-in checksum for secret scanning. Plaintext tokens are shown once at creation and stored strictly as cryptographic hashes.
+- **URL credential & query redaction:** Query strings and embedded credentials on presigned input, output, and webhook URLs are stripped before persisting job history or webhook delivery logs.
+
+## Fail-Closed Identity & Cost Guardrails
+
+- **Least-privilege agent keys (`runform_agent_*`):** Fail-closed by default—requires explicit spend caps and a non-empty `allowed_ops` allowlist, defaults to `allow_external_egress: false` and empty `allowed_storage_prefixes`, and isolates jobs and uploads strictly to the creating key (`404` on other keys’ resources). See [Keys & Security](/guides/keys-and-security/).
+- **Strict privilege attenuation:** Restricted `runform_live_*` keys cannot mint child keys with broader permissions, and spend- or concurrency-capped keys cannot mint sibling keys at all (`403 KEY_MANAGEMENT_NOT_ALLOWED`). Destructive or secret-rotating org administration actions require an unrestricted `runform_live_*` key.
+- **Signed webhooks:** Outbound webhooks are signed with `HMAC-SHA256` (`X-Runform-Signature`) with a 5-minute replay tolerance window, delivered only to public HTTPS port-443 endpoints without redirects.
+
+## Compliance & Enterprise Security Pack
+
+- **Current posture:** Runform is in private beta with production controls aligned to SOC 2 Trust Services Criteria. Formal third-party **SOC 2 Type II** attestation and **HIPAA BAA** support are planned on our Enterprise roadmap.
+- **Subprocessors:** Review active infrastructure providers in our [Subprocessor Register](/trust/subprocessors/).
+- **Vulnerability reporting:** Report suspected security issues privately per our [Vulnerability Disclosure Policy](/trust/vulnerability-disclosure/).
+
+<Aside type="tip">
+  Evaluating Runform for an enterprise pilot and need our full Security Questionnaire FAQ, Incident Response summary, Mutual NDA, or Data Processing Addendum (DPA)? Contact [security@runform.dev](mailto:security@runform.dev).
+</Aside>

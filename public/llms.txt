@@ -29,6 +29,10 @@
 - [Operations Catalog](https://docs.runform.dev/reference/operations/): All 18 v1 operations and typed parameters
 - [REST API v1](https://docs.runform.dev/reference/rest-api/): Endpoints, idempotency, and OpenAPI 3.1
 - [Error Codes](https://docs.runform.dev/reference/errors/): Self-healing error envelope and canonical error codes
+- [Security Overview](https://docs.runform.dev/trust/security-overview/): MicroVM isolation, encryption, and compliance posture
+- [Data Flow & Retention](https://docs.runform.dev/trust/data-flow-and-retention/): Exact TTL windows, zero-storage pass-through, and log redaction
+- [Subprocessors](https://docs.runform.dev/trust/subprocessors/): Active infrastructure subprocessors and notice policy
+- [Vulnerability Disclosure](https://docs.runform.dev/trust/vulnerability-disclosure/): Private security reporting (`security@runform.dev`) and safe harbor
 
 ## Auth & Safety
 - Bearer token prefixes: `runform_live_*` (backends), `runform_agent_*` (fail-closed, spend-capped, egress-off by default), `runform_oauth_*` (planned interactive MCP OAuth).
