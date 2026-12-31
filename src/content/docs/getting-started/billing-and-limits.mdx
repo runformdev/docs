@@ -28,8 +28,8 @@ Usage is tracked at `0.1 vCPU-sec` precision with no per-GB transfer tax and no 
 When you submit a job, Runform reserves `tier_vcpus × timeout_sec` against your remaining quota and key caps. When the job settles, you are billed only for actual execution wall time and the unused balance is immediately refunded.
 
 - **Queued cancellation:** Canceling a queued job releases 100% of the reserved cost (`0 vCPU-s` billed).
-- **Running cancellation:** Canceling a running job settles only elapsed slot-seconds (excluding platform storage I/O stalls) and refunds the remainder.
-- **Platform faults (`INFRA_*`):** If a platform or storage fault interrupts a job—or a worker stops mid-job—Runform retries automatically and settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded if retries are exhausted. Platform storage I/O stalls are also excluded from billable wall time.
+- **Running cancellation:** Canceling a running job settles only elapsed slot-seconds and refunds the remainder.
+- **Platform faults (`INFRA_*`):** If a platform or storage fault interrupts a job—or a worker stops mid-job—Runform retries automatically and settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded if retries are exhausted.
 - **Timeout (`JOB_TIMED_OUT`):** If a job exceeds its `timeout_sec`, elapsed slot-seconds are billed. Use `POST /v1/validate` before submitting long workloads so your timeout fits your file size.
 
 ## Compute Tiers
