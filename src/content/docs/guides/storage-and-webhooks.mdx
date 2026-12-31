@@ -70,7 +70,7 @@ Then reference the returned `conn_EXAMPLE` ID in any job output:
 
 When uploading local files (or using an agent key with `allow_external_egress: false`), call `POST /v1/uploads/presign`:
 
-1. Request an upload URL (`filename`, optional `content_type`, optional `max_bytes`, optional `content_length`).
+1. Request an upload URL (`filename`, optional `content_type`, optional `max_bytes`, optional `content_length`). `max_bytes` defaults to **500 MB** (`524,288,000` bytes); pass a higher `max_bytes` or `content_length` (up to **2 GB**) when uploading files for `heavy`-tier jobs.
 2. `PUT` your raw file bytes to the returned `put_url` within the **15-minute** upload window.
 3. Pass the returned `upload_id` (`upl_EXAMPLE`) in `inputs.<name>.upload_id`.
 

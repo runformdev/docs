@@ -46,7 +46,7 @@ const uploaded = await runform.uploads.upload(bytes, {
 const docJob = await runform.prepDocument(
   { uploadId: uploaded.uploadId },
   { max_pages: 20, image_format: 'webp', vision_preset: 'balanced_1024px' },
-  { idempotencyKey: 'contract-prep-v1' },
+  { idempotencyKey: `doc-prep-${uploaded.uploadId}` },
 );
 
 // Audio prep -> normalized, silence-split chunks (mode: 'audio' | 'video')

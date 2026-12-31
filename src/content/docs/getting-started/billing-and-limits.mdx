@@ -28,8 +28,8 @@ Usage is tracked at `0.1 vCPU-sec` precision with no per-GB transfer tax and no 
 When you submit a job, Runform reserves `tier_vcpus × timeout_sec` against your remaining quota and key caps. When the job settles, you are billed only for actual execution wall time and the unused balance is immediately refunded.
 
 - **Queued cancellation:** Canceling a queued job releases 100% of the reserved cost (`0 vCPU-s` billed).
-- **Running cancellation:** Canceling a running job settles only elapsed slot-seconds (excluding platform storage I/O stalls) and refunds the remainder.
-- **Platform faults (`INFRA_*`):** If a platform or storage fault interrupts a job—or a worker stops mid-job—Runform retries automatically and settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded if retries are exhausted. Platform storage I/O stalls are also excluded from billable wall time.
+- **Running cancellation:** Canceling a running job settles only elapsed slot-seconds and refunds the remainder.
+- **Platform faults (`INFRA_*`):** If a platform or storage fault interrupts a job—or a worker stops mid-job—Runform retries automatically and settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded if retries are exhausted.
 - **Timeout (`JOB_TIMED_OUT`):** If a job exceeds its `timeout_sec`, elapsed slot-seconds are billed. Use `POST /v1/validate` before submitting long workloads so your timeout fits your file size.
 
 ## Compute Tiers
@@ -68,7 +68,7 @@ When `timeout_sec` is omitted, Runform computes a tight default from your parame
 | Max `presigned_put_batch` URLs | 100 (use `pack: "zip"` or `s3_prefix` for >100 files) |
 | Max `inline_text` / `inline_base64` input size | 5 MB |
 | Max `inline` output size (`max_bytes`) | 512 KB (`524,288` bytes; overflows cleanly to an `ephemeral` download URL if larger) |
-| Ephemeral upload lifetime (`/v1/uploads/presign`) | 15-minute PUT window · 2-hour object lifetime (auto-extended while attached to a job) |
+| Ephemeral upload limit & lifetime (`/v1/uploads/presign`) | Default `max_bytes` 500 MB (pass `max_bytes` or `content_length` up to 2 GB for `heavy` jobs) · 15-minute PUT window · 2-hour object lifetime (auto-extended while attached to a job) |
 | Ephemeral output TTL (`ephemeral` / `inline`) | Min 60s, default 1 hour (`3600s`), max 1 hour (`3600s`) |
 | Max `video.transcode` advanced filters | 16 |
 | `Idempotency-Key` length & TTL | Up to 128 characters · 24 hours |

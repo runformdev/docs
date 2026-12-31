@@ -69,7 +69,7 @@ Choose the TypeScript SDK (zero runtime dependencies; works on Node 20+, Cloudfl
     const docJob = await runform.prepDocument(
       { uploadId: uploaded.uploadId },
       { image_format: 'webp', vision_preset: 'balanced_1024px', max_pages: 20 },
-      { idempotencyKey: 'proposal-prep-1' },
+      { idempotencyKey: `doc-prep-${uploaded.uploadId}` },
     );
     console.log(docJob.status, docJob.billing, docJob.outputs);
     ```
@@ -100,7 +100,7 @@ Choose the TypeScript SDK (zero runtime dependencies; works on Node 20+, Cloudfl
     curl -fsS -X POST https://api.runform.dev/v1/jobs \
       -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
       -H "Content-Type: application/json" \
-      -H "Idempotency-Key: doc-prep-example-1" \
+      -H "Idempotency-Key: doc-prep-${UPLOAD_ID}" \
       -d "{
         \"wait\": 30,
         \"inputs\": { \"doc\": { \"upload_id\": \"${UPLOAD_ID}\" } },
