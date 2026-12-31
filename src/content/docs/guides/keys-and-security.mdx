@@ -34,15 +34,16 @@ curl -sS -X POST https://api.runform.dev/v1/keys \
     "max_job_timeout_sec": 120,
     "hourly_cap_vcpu_sec": 200,
     "daily_cap_vcpu_sec": 1000,
-    "monthly_cap_vcpu_sec": 10000
+    "monthly_cap_vcpu_sec": 10000,
+    "expires_in_sec": 604800
   }'
 ```
 
-The plaintext token (`runform_agent_...`) is returned **once** in the `201 Created` response. Revoke any key immediately with `DELETE /v1/keys/{key_id}`.
+The plaintext token (`runform_agent_...`) is returned **once** in the `201 Created` response alongside the key summary (including `expires_at` when time-limited). Pass optional `expires_in_sec` between `60` seconds (1 minute) and `31536000` seconds (365 days) for short-lived CI or agent keys, or omit it for a non-expiring key. Expired keys immediately fail authentication with `401 INVALID_API_KEY` and are excluded from `GET /v1/keys`; you can also revoke any key early with `DELETE /v1/keys/{key_id}`.
 
 ## Guardrails & Privilege Attenuation
 
-- **Strict privilege attenuation & org-admin boundaries:** A spend- or concurrency-capped `runform_live_` key cannot mint additional keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`), and an op-, egress-, or storage-restricted `runform_live_` key can never mint a child key with broader permissions (`403`). Creating or deleting storage connections (`POST`/`DELETE /v1/connections`), revoking keys (`DELETE /v1/keys/{key_id}`), and rotating webhook secrets (`POST /v1/webhooks/secret/rotate`) require an unrestricted, uncapped `runform_live_` key.
+- **Strict privilege attenuation & org-admin boundaries:** A spend- or concurrency-capped `runform_live_` key cannot mint additional keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`), and an op-, egress-, or storage-restricted `runform_live_` key can never mint a child key with broader permissions (`403`). A time-limited `runform_live_` key also cannot mint a non-expiring key or a child key expiring after its own `expires_at` (`403 KEY_EXPIRATION_NOT_ALLOWED`). Creating or deleting storage connections (`POST`/`DELETE /v1/connections`), revoking keys (`DELETE /v1/keys/{key_id}`), and rotating webhook secrets (`POST /v1/webhooks/secret/rotate`) require an unrestricted, uncapped `runform_live_` key.
 - **Per-key job & upload isolation:** `runform_agent_` and `runform_oauth_` keys can read, stream, cancel, or reference **only** jobs and uploads created by that exact key. Lookups against another key’s job or upload return `404`.
 - **Fail-closed spend caps:** Keys support rolling `hourly_cap_vcpu_sec`, `daily_cap_vcpu_sec`, and `monthly_cap_vcpu_sec` caps in addition to the org’s monthly quota. Because Runform reserves the maximum cost up front (`tier_vcpus × timeout_sec`), a runaway loop cannot silently overshoot its cap.
 - **No external network access by default for agents:** When `allow_external_egress: false`, requests containing `inputs.*.url`, `presigned_put`, `presigned_put_batch`, `webhook.url`, or URL-based `browser.*` fetches are rejected with `403 EXTERNAL_EGRESS_DISABLED_FOR_KEY`. Agents should stage files via `/v1/uploads/presign` (`upload_id`) or `inline_text` and receive outputs via `ephemeral`, `inline`, or an explicitly allowlisted `s3_prefix` connection.

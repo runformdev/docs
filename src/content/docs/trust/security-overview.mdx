@@ -32,7 +32,8 @@ Runform executes native document, media, archive, and headless browser pipelines
 ## Fail-Closed Identity & Cost Guardrails
 
 - **Least-privilege agent keys (`runform_agent_*`):** Fail-closed by default—requires explicit spend caps and a non-empty `allowed_ops` allowlist, defaults to `allow_external_egress: false` and empty `allowed_storage_prefixes`, and isolates jobs and uploads strictly to the creating key (`404` on other keys’ resources). See [Keys & Security](/guides/keys-and-security/).
-- **Strict privilege attenuation:** Restricted `runform_live_*` keys cannot mint child keys with broader permissions, and spend- or concurrency-capped keys cannot mint sibling keys at all (`403 KEY_MANAGEMENT_NOT_ALLOWED`). Destructive or secret-rotating org administration actions require an unrestricted `runform_live_*` key.
+- **Optional short-lived key TTLs:** Both `runform_live_*` and `runform_agent_*` keys support optional automatic expiration via `expires_in_sec` (`60` seconds to `365` days); expired keys immediately stop authenticating (`401 INVALID_API_KEY`).
+- **Strict privilege attenuation:** Restricted `runform_live_*` keys cannot mint child keys with broader permissions, spend- or concurrency-capped keys cannot mint sibling keys at all (`403 KEY_MANAGEMENT_NOT_ALLOWED`), and time-limited keys cannot mint non-expiring keys or keys that outlive their own `expires_at` (`403 KEY_EXPIRATION_NOT_ALLOWED`). Destructive or secret-rotating org administration actions require an unrestricted `runform_live_*` key.
 - **Signed webhooks:** Outbound webhooks are signed with `HMAC-SHA256` (`X-Runform-Signature`) with a 5-minute replay tolerance window, delivered only to public HTTPS port-443 endpoints without redirects.
 
 ## Compliance & Enterprise Security Pack

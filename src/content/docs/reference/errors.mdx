@@ -62,9 +62,10 @@ Every non-`2xx` Runform response returns a structured, machine-actionable JSON e
 
 | Code | HTTP | Retryable | Meaning |
 | :--- | :--- | :--- | :--- |
-| `INVALID_API_KEY` | `401` | No | Missing, malformed, or unrecognized bearer token. |
+| `INVALID_API_KEY` | `401` | No | Missing, malformed, unrecognized, expired, or revoked bearer token. |
 | `KEY_REVOKED` | `401` | No | The API key has been revoked. |
 | `KEY_MANAGEMENT_NOT_ALLOWED` | `403` | No | Organization administration endpoints (or minting child keys from a spend- or concurrency-capped key) require an unrestricted, uncapped `runform_live_` key. |
+| `KEY_EXPIRATION_NOT_ALLOWED` | `403` | No | A time-limited API key cannot mint a non-expiring key or a child key expiring after its own `expires_at`. |
 | `OP_NOT_ALLOWED_FOR_KEY` | `403` | No | Operation is outside the key’s `allowed_ops` allowlist. |
 | `EXTERNAL_EGRESS_DISABLED_FOR_KEY` | `403` | No | Request requires outbound network access (`inputs.*.url`, `presigned_put*`, `webhook.url`, or browser URL fetch), but `allow_external_egress` is `false`. |
 | `STORAGE_PREFIX_NOT_ALLOWED_FOR_KEY` | `403` | No | Target `(connection_id, prefix)` is not in the key’s `allowed_storage_prefixes`. |

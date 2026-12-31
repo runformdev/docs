@@ -471,8 +471,10 @@ paths:
       summary: Create a scoped agent or live API key (uncapped `runform_live_` only)
       description: |
         Enforces strict privilege attenuation: spend- or concurrency-capped `runform_live_` keys
-        cannot mint additional keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`), and restricted `runform_live_`
-        keys cannot mint child keys with broader ops, external egress, or broader storage prefixes.
+        cannot mint additional keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`), restricted `runform_live_`
+        keys cannot mint child keys with broader ops, external egress, or broader storage prefixes,
+        and time-limited keys cannot mint non-expiring keys or keys that expire after their own
+        `expires_at` (`403 KEY_EXPIRATION_NOT_ALLOWED`).
       requestBody:
         required: true
         content:
@@ -495,7 +497,7 @@ paths:
     get:
       tags: [Keys]
       operationId: listKeys
-      summary: List active org API keys (`runform_live_` only)
+      summary: List active, unexpired org API keys (`runform_live_` only)
       responses:
         "200":
           description: Active API keys
@@ -619,8 +621,9 @@ components:
         message: { type: string }
         endpoints:
           type: object
-          required: [ops, recipes, mcp, llms, openapi]
+          required: [docs, ops, recipes, mcp, llms, openapi]
           properties:
+            docs: { type: string, format: uri }
             ops: { type: string }
             recipes: { type: string }
             mcp: { type: string }
@@ -974,6 +977,13 @@ components:
           items:
             $ref: "#/components/schemas/AllowedStoragePrefix"
         allow_external_egress: { type: boolean }
+        expires_at:
+          type: string
+          format: date-time
+          description: Optional RFC 3339 expiration timestamp for time-limited keys (omitted for non-expiring keys).
+        org_monthly_overage_cap_vcpu_sec:
+          type: number
+          description: Optional monthly overage cap in vCPU-seconds when overage billing and a cap are configured.
 
     CreateConnectionRequest:
       type: object
@@ -1024,6 +1034,11 @@ components:
         hourly_cap_vcpu_sec: { type: number, minimum: 0 }
         daily_cap_vcpu_sec: { type: number, minimum: 0 }
         monthly_cap_vcpu_sec: { type: number, minimum: 0 }
+        expires_in_sec:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+          description: Optional key lifetime in seconds (60 seconds to 365 days). Omit for a non-expiring key.
 
     KeySummary:
       type: object
@@ -1045,6 +1060,10 @@ components:
         hourly_cap_vcpu_ds: { type: integer, description: "Hourly spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
         daily_cap_vcpu_ds: { type: integer, description: "Daily spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
         monthly_cap_vcpu_ds: { type: integer, description: "Monthly spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
+        expires_at:
+          type: string
+          format: date-time
+          description: Optional RFC 3339 expiration timestamp (omitted for non-expiring keys).
         created_at: { type: string, format: date-time }
 
     CreateKeyResponse:
