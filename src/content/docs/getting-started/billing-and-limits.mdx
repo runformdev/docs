@@ -68,7 +68,7 @@ When `timeout_sec` is omitted, Runform computes a tight default from your parame
 | Max `presigned_put_batch` URLs | 100 (use `pack: "zip"` or `s3_prefix` for >100 files) |
 | Max `inline_text` / `inline_base64` input size | 5 MB |
 | Max `inline` output size (`max_bytes`) | 512 KB (`524,288` bytes; overflows cleanly to an `ephemeral` download URL if larger) |
-| Ephemeral upload lifetime (`/v1/uploads/presign`) | 15-minute PUT window · 2-hour object lifetime (auto-extended while attached to a job) |
+| Ephemeral upload limit & lifetime (`/v1/uploads/presign`) | Default `max_bytes` 500 MB (pass `max_bytes` or `content_length` up to 2 GB for `heavy` jobs) · 15-minute PUT window · 2-hour object lifetime (auto-extended while attached to a job) |
 | Ephemeral output TTL (`ephemeral` / `inline`) | Min 60s, default 1 hour (`3600s`), max 1 hour (`3600s`) |
 | Max `video.transcode` advanced filters | 16 |
 | `Idempotency-Key` length & TTL | Up to 128 characters · 24 hours |

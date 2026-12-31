@@ -103,7 +103,7 @@ All `429` budget responses include `constraints` with `remaining_vcpu_sec`, `max
 ### Execution & Platform Faults (`504` / `503` / `500`)
 
 <Aside type="note">
-  **Zero-charge guarantee on platform faults:** Every `INFRA_*` error settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded, and is safe to retry with your `Idempotency-Key`.
+  **Zero-charge guarantee on platform faults:** Every `INFRA_*` error settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded, and is safe to retry with a fresh `Idempotency-Key`.
 </Aside>
 
 | Code | HTTP | Billed? | Retryable | Meaning |
