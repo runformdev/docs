@@ -1,0 +1,70 @@
+---
+---
+
+{/* Dual-theme 45-deg CNC-chamfered CAD Vector execution topology schematic (Ivory + Dark Mode) */}
+<figure class="rf-cad-figure">
+  <figcaption class="rf-cad-caption">
+    <strong>FIG 1.1 — ISOLATED EXECUTION TOPOLOGY</strong>
+    <span>SINGLE-USE MICROVM · NO DIRECT INTERNET</span>
+  </figcaption>
+  <svg
+    viewBox="0 0 740 214"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    style="width:100%; min-width:620px; height:auto; display:block;"
+    role="img"
+    aria-label="Runform execution topology: ingest from BYO S3, R2, or presigned upload into a single-use hardware-isolated microVM with no direct internet access, fanning out into outputs before the microVM is destroyed."
+  >
+    <g stroke="var(--rf-cad-border)" stroke-opacity="0.35" stroke-width="1.1">
+      <path d="M10 14H18M14 10V18" />
+      <path d="M722 14H730M726 10V18" />
+      <path d="M10 200H18M14 196V204" />
+      <path d="M722 200H730M726 196V204" />
+    </g>
+
+    <path d="M22 68L31 59H135L144 68V130L135 139H31L22 130V68Z" fill="var(--rf-cad-box)" stroke="var(--rf-cad-border)" stroke-width="1.4" />
+    <text x="83" y="85" text-anchor="middle" fill="var(--rf-cad-muted)" font-family="ui-monospace, monospace" font-size="12" font-weight="600">01 INGEST</text>
+    <text x="83" y="106" text-anchor="middle" fill="var(--rf-cad-ink)" font-family="ui-monospace, monospace" font-size="13" font-weight="700">BYO S3 / R2</text>
+    <text x="83" y="125" text-anchor="middle" fill="var(--rf-cad-muted)" font-family="ui-monospace, monospace" font-size="12">or upload_id</text>
+
+    <path d="M144 99H180" stroke="var(--rf-cad-exec)" stroke-width="2" />
+    <path d="M174 94L182 99L174 104" fill="none" stroke="var(--rf-cad-exec)" stroke-width="2" />
+
+    <path d="M184 30L195 19H532L543 30V166L532 177H195L184 166V30Z" fill="var(--rf-cad-vm-bg)" stroke="#FF4D00" stroke-width="1.5" stroke-dasharray="6 3" />
+    <rect x="200" y="9" width="328" height="20" fill="var(--rf-cad-bg)" />
+    <text x="206" y="23" fill="var(--rf-cad-orange)" font-family="ui-monospace, monospace" font-size="12" font-weight="700">HARDWARE-ISOLATED MICROVM · NO DIRECT NET</text>
+
+    <path d="M202 68L210 60H334L342 68V130L334 138H210L202 130V68Z" fill="var(--rf-cad-inner)" stroke="var(--rf-cad-border)" stroke-width="1.35" />
+    <text x="272" y="85" text-anchor="middle" fill="var(--rf-cad-orange)" font-family="ui-monospace, monospace" font-size="12" font-weight="700">STAGE A</text>
+    <text x="272" y="106" text-anchor="middle" fill="var(--rf-cad-ink)" font-family="ui-monospace, monospace" font-size="13" font-weight="700">LibreOffice</text>
+    <text x="272" y="125" text-anchor="middle" fill="var(--rf-cad-muted)" font-family="ui-monospace, monospace" font-size="12">unpack → PDF</text>
+
+    <path d="M342 99H364V68H382" stroke="var(--rf-cad-exec)" stroke-width="1.8" fill="none" />
+    <path d="M364 99V130H382" stroke="var(--rf-cad-exec)" stroke-width="1.8" fill="none" />
+    <path d="M377 63.5L384 68L377 72.5" fill="none" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+    <path d="M377 125.5L384 130L377 134.5" fill="none" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+
+    <path d="M386 48L393 41H518L525 48V88L518 95H393L386 88V48Z" fill="var(--rf-cad-inner)" stroke="var(--rf-cad-border)" stroke-width="1.35" />
+    <text x="455.5" y="65" text-anchor="middle" fill="var(--rf-cad-ink)" font-family="ui-monospace, monospace" font-size="12" font-weight="700">pdf.extract_text</text>
+    <text x="455.5" y="83" text-anchor="middle" fill="var(--rf-cad-exec)" font-family="ui-monospace, monospace" font-size="12" font-weight="600">→ structured.md</text>
+
+    <path d="M386 107L393 100H518L525 107V147L518 154H393L386 147V107Z" fill="var(--rf-cad-inner)" stroke="var(--rf-cad-border)" stroke-width="1.35" />
+    <text x="455.5" y="124" text-anchor="middle" fill="var(--rf-cad-ink)" font-family="ui-monospace, monospace" font-size="12" font-weight="700">pdf.rasterize</text>
+    <text x="455.5" y="142" text-anchor="middle" fill="var(--rf-cad-exec)" font-family="ui-monospace, monospace" font-size="12" font-weight="600">→ pages/*.webp</text>
+
+    <rect x="256" y="167" width="214" height="22" rx="3" fill="var(--rf-cad-pill-bg)" />
+    <text x="363" y="182" text-anchor="middle" fill="var(--rf-cad-pill-fg)" font-family="ui-monospace, monospace" font-size="12" font-weight="700">POLICY · NO DIRECT INTERNET</text>
+
+    <path d="M525 68H576" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+    <path d="M570 63.5L578 68L570 72.5" fill="none" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+    <path d="M525 130H576" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+    <path d="M570 125.5L578 130L570 134.5" fill="none" stroke="var(--rf-cad-exec)" stroke-width="1.8" />
+
+    <path d="M582 46L591 37H708L717 46V154L708 163H591L582 154V46Z" fill="#080F1B" stroke="var(--rf-cad-exec)" stroke-width="1.5" />
+    <text x="649.5" y="64" text-anchor="middle" fill="#CBD5E1" font-family="ui-monospace, monospace" font-size="12" font-weight="600">03 OUTPUTS</text>
+    <text x="649.5" y="88" text-anchor="middle" fill="#86EFAC" font-family="ui-monospace, monospace" font-size="12.5" font-weight="600">structured.md</text>
+    <text x="649.5" y="110" text-anchor="middle" fill="#86EFAC" font-family="ui-monospace, monospace" font-size="12.5" font-weight="600">pages/*.webp</text>
+    <text x="649.5" y="132" text-anchor="middle" fill="#86EFAC" font-family="ui-monospace, monospace" font-size="12.5" font-weight="600">manifest.json</text>
+    <text x="649.5" y="152" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, monospace" font-size="12">VM DESTROYED</text>
+  </svg>
+</figure>

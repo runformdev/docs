@@ -1,0 +1,25 @@
+{
+  "name": "runform-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "lint:copy": "node scripts/check-copy.mjs",
+    "deploy": "astro build && node scripts/check-copy.mjs && wrangler deploy"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/geist": "^6.0.2",
+    "@fontsource-variable/geist-mono": "^6.0.2",
+    "astro": "^7.5.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^5.8.3",
+    "wrangler": "^4.177.0"
+  }
+}

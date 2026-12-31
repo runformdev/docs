@@ -1,0 +1,101 @@
+---
+title: Examples
+description: End-to-end Runform pipeline examples for serverless backends, RAG ingestion, media processing, and headless PDF rendering.
+sidebar:
+  label: Overview
+  order: 0
+---
+
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+
+This section collects complete, runnable examples showing how to pair Runform with Cloudflare Workers, Next.js, TypeScript backends, BYO object storage, and AI agents.
+
+## Starter Pattern: Serverless Document Ingestion
+
+Every example follows the same zero-storage loop: validate (free) → execute with an idempotency key → stream artifacts directly to your bucket or consume short-TTL inline Markdown.
+
+```ts title="ingest-proposal.ts"
+import { Runform } from '@runform/sdk';
+
+const rf = new Runform({ apiKey: process.env.RUNFORM_API_KEY! });
+
+export async function ingestProposal(
+  proposalId: string,
+  presignedGetUrl: string,
+  outputConnectionId: string,
+) {
+  const request = {
+    region: 'us-east' as const,
+    wait: 20,
+    inputs: {
+      source: { url: presignedGetUrl, filename: 'proposal.docx' },
+    },
+    steps: [
+      { id: 'pdf', op: 'doc.to_pdf' as const, input: '$inputs.source' },
+      {
+        id: 'pages',
+        op: 'pdf.rasterize' as const,
+        input: '$steps.pdf.output',
+        params: { pages: '1-5', format: 'webp', dpi: 150 },
+      },
+      {
+        id: 'md',
+        op: 'pdf.extract_text' as const,
+        input: '$steps.pdf.output',
+        params: { format: 'markdown' },
+      },
+    ],
+    outputs: {
+      page_images: {
+        from: '$steps.pages.outputs',
+        destination: {
+          type: 's3_prefix' as const,
+          connection_id: outputConnectionId,
+          prefix: `proposals/${proposalId}/pages/`,
+        },
+      },
+      markdown: {
+        from: '$steps.md.output',
+        destination: { type: 'inline' as const, max_bytes: 131072, ttl_sec: 3600 },
+      },
+    },
+  };
+
+  // 1. Free dry-run check before spending quota
+  const check = await rf.validate(request);
+  if (!check.valid) {
+    throw new Error(check.errors?.[0]?.remediation ?? 'Pipeline validation failed');
+  }
+
+  // 2. Submit with a deterministic idempotency key (24h window) and wait for completion
+  const job = await rf.jobs.run(request, {
+    wait: 20,
+    idempotencyKey: `proposal-ingest-${proposalId}`,
+  });
+
+  return job;
+}
+```
+
+## Planned Walkthroughs
+
+More end-to-end guides are being added via PRs in [`runformdev/docs`](https://github.com/runformdev/docs):
+
+<CardGrid>
+  <Card title="Cloudflare Workers + R2" icon="rocket">
+    Accept user uploads in a Worker, process documents in Runform, and stream artifacts straight back into R2 with zero Worker memory overhead.
+  </Card>
+  <Card title="Invoice & Report PDFs" icon="document">
+    Render styled HTML templates to paginated PDFs via `browser.render_pdf` and deliver them through presigned PUT URLs.
+  </Card>
+  <Card title="Podcast Transcription Prep" icon="bars">
+    Normalize long recordings and split cleanly on silence boundaries with `audio.prep` before calling speech-to-text APIs.
+  </Card>
+  <Card title="Multimodal Video Indexing" icon="laptop">
+    Combine `video.prep` scene-change keyframes, `timestamps.json`, and audio chunks for video search and summarization agents.
+  </Card>
+</CardGrid>
+
+<Aside type="tip">
+  Contributing an example? Drop a new `.mdx` file into `src/content/docs/examples/` with frontmatter `title`, `description`, and `sidebar: { order: N }` — Starlight picks it up in the sidebar automatically. Always use obviously fake IDs (`runform_live_EXAMPLE`, `conn_EXAMPLE`, `job_EXAMPLE`).
+</Aside>

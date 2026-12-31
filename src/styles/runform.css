@@ -1,0 +1,222 @@
+/* ==========================================================================
+   Runform Shop Manual (#F6F3E9) & Flight Deck Dark Mode (#080F1B)
+   Starlight theme tokens — hard 12px legibility floor, WCAG AA+ verified
+   ========================================================================== */
+
+:root {
+  --sl-font: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  --sl-font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Enforce 12px hard legibility floor across UI chrome and badges */
+  --sl-text-2xs: 0.75rem;
+  --sl-text-xs: 0.75rem;
+  --sl-text-code-sm: 0.8125rem;
+  --sl-text-code: 0.84rem;
+}
+
+/* Shop Manual — Warm Ivory Default (#F6F3E9) */
+:root[data-theme='light'] {
+  --sl-color-white: #080F1B;
+  --sl-color-gray-1: #0F172A;
+  --sl-color-gray-2: #1E293B;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748B;
+  --sl-color-gray-5: #DDD8C8;
+  --sl-color-gray-6: #EFECE0;
+  --sl-color-gray-7: #FBF9F2;
+  --sl-color-black: #F6F3E9;
+
+  --sl-color-bg: #F6F3E9;
+  --sl-color-bg-nav: #EFECE0;
+  --sl-color-bg-sidebar: #EFECE0;
+  --sl-color-bg-inline-code: #E6E2D3;
+  --sl-color-hairline-light: rgba(8, 15, 27, 0.14);
+  --sl-color-hairline-shade: rgba(8, 15, 27, 0.18);
+
+  --sl-color-accent-low: rgba(194, 59, 0, 0.10);
+  --sl-color-accent: #C23B00;
+  --sl-color-accent-high: #9A2F00;
+
+  --sl-color-green-low: rgba(4, 120, 87, 0.09);
+  --sl-color-green: #047857;
+  --sl-color-green-high: #065F46;
+
+  --sl-color-orange-low: rgba(146, 64, 14, 0.09);
+  --sl-color-orange: #92400E;
+  --sl-color-orange-high: #78350F;
+
+  --sl-color-red-low: rgba(190, 18, 60, 0.08);
+  --sl-color-red: #BE123C;
+  --sl-color-red-high: #9F1239;
+
+  --sl-color-blue-low: rgba(8, 15, 27, 0.06);
+  --sl-color-blue: #1E293B;
+  --sl-color-blue-high: #080F1B;
+
+  --rf-cad-bg: #FBF9F2;
+  --rf-cad-box: #F6F3E9;
+  --rf-cad-inner: #FFFFFF;
+  --rf-cad-vm-bg: #FFF7F2;
+  --rf-cad-ink: #080F1B;
+  --rf-cad-border: #080F1B;
+  --rf-cad-muted: #475569;
+  --rf-cad-exec: #047857;
+  --rf-cad-orange: #C23B00;
+  --rf-cad-pill-bg: #080F1B;
+  --rf-cad-pill-fg: #F6F3E9;
+}
+
+/* Flight Deck — Midnight Navy Dark Mode (#080F1B) */
+:root[data-theme='dark'] {
+  --sl-color-white: #F8FAFC;
+  --sl-color-gray-1: #E2E8F0;
+  --sl-color-gray-2: #CBD5E1;
+  --sl-color-gray-3: #94A3B8;
+  --sl-color-gray-4: #64748B;
+  --sl-color-gray-5: #1E293B;
+  --sl-color-gray-6: #0C1628;
+  --sl-color-black: #080F1B;
+
+  --sl-color-bg: #080F1B;
+  --sl-color-bg-nav: #09111F;
+  --sl-color-bg-sidebar: #09111F;
+  --sl-color-bg-inline-code: #13223B;
+  --sl-color-hairline-light: rgba(148, 163, 184, 0.18);
+  --sl-color-hairline-shade: rgba(148, 163, 184, 0.24);
+
+  --sl-color-accent-low: rgba(255, 77, 0, 0.16);
+  --sl-color-accent: #FF4D00;
+  --sl-color-accent-high: #FF7A3D;
+
+  --sl-color-green-low: rgba(134, 239, 172, 0.10);
+  --sl-color-green: #86EFAC;
+  --sl-color-green-high: #DCFCE7;
+
+  --sl-color-orange-low: rgba(245, 158, 11, 0.14);
+  --sl-color-orange: #F59E0B;
+  --sl-color-orange-high: #FCD34D;
+
+  --sl-color-red-low: rgba(244, 63, 94, 0.12);
+  --sl-color-red: #F43F5E;
+  --sl-color-red-high: #FDA4AF;
+
+  --sl-color-blue-low: rgba(148, 163, 184, 0.12);
+  --sl-color-blue: #94A3B8;
+  --sl-color-blue-high: #E2E8F0;
+
+  --rf-cad-bg: #0C1628;
+  --rf-cad-box: #0E182B;
+  --rf-cad-inner: #0C1628;
+  --rf-cad-vm-bg: rgba(255, 77, 0, 0.06);
+  --rf-cad-ink: #F8FAFC;
+  --rf-cad-border: #94A3B8;
+  --rf-cad-muted: #94A3B8;
+  --rf-cad-exec: #86EFAC;
+  --rf-cad-orange: #FF7A3D;
+  --rf-cad-pill-bg: #17253D;
+  --rf-cad-pill-fg: #FFB48F;
+}
+
+/* Display typography tracking matching Runform BRAND.md */
+h1, h2, h3, .hero h1 {
+  letter-spacing: -0.035em;
+}
+
+code, pre, .rf-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ensure Expressive Code dark instrument plates keep dark frame contrast on Ivory */
+.expressive-code .frame {
+  border: 1px solid rgba(8, 15, 27, 0.22);
+}
+
+:root[data-theme='dark'] .expressive-code .frame {
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+/* Machined CAD primary button style on dark surfaces, crisp solid ink on Ivory */
+a.sl-link-button.primary {
+  border-radius: 0.5rem;
+}
+
+:root[data-theme='dark'] a.sl-link-button.primary {
+  background-color: rgba(255, 77, 0, 0.16);
+  color: #F8FAFC;
+  border: 1px solid rgba(255, 77, 0, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 168, 126, 0.22);
+}
+
+:root[data-theme='dark'] a.sl-link-button.primary:hover {
+  background-color: rgba(255, 77, 0, 0.26);
+  border-color: #FF4D00;
+}
+
+:root[data-theme='light'] a.sl-link-button.primary {
+  background-color: #080F1B;
+  color: #F6F3E9;
+  border: 1px solid #080F1B;
+}
+
+:root[data-theme='light'] a.sl-link-button.primary:hover {
+  background-color: #1E293B;
+  border-color: #1E293B;
+}
+
+/* Restrained machined active state in sidebar (WCAG AAA contrast in both Ivory and Dark modes) */
+:root[data-theme='light'] .sidebar-content a[aria-current='page'],
+:root[data-theme='light'] .sidebar-content a[aria-current='page']:hover,
+:root[data-theme='light'] .sidebar-content a[aria-current='page']:focus {
+  background-color: rgba(194, 59, 0, 0.10);
+  color: #080F1B;
+  font-weight: 600;
+  border-left: 2px solid #C23B00;
+  border-radius: 0 0.375rem 0.375rem 0;
+}
+
+:root[data-theme='dark'] .sidebar-content a[aria-current='page'],
+:root[data-theme='dark'] .sidebar-content a[aria-current='page']:hover,
+:root[data-theme='dark'] .sidebar-content a[aria-current='page']:focus {
+  background-color: rgba(255, 77, 0, 0.15);
+  color: #F8FAFC;
+  font-weight: 600;
+  border-left: 2px solid #FF6B2B;
+  border-radius: 0 0.375rem 0.375rem 0;
+}
+
+/* Crisp technical tables */
+.sl-markdown-content table {
+  font-size: 0.9rem;
+}
+
+.sl-markdown-content th {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* CAD schematic container */
+.rf-cad-figure {
+  margin: 1.5rem 0;
+  padding: 1.15rem 1.25rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--sl-color-hairline-shade);
+  background: var(--rf-cad-bg);
+  overflow-x: auto;
+}
+
+.rf-cad-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  color: var(--rf-cad-muted);
+  margin-bottom: 0.85rem;
+}
+
+.rf-cad-caption strong {
+  color: var(--rf-cad-ink);
+}

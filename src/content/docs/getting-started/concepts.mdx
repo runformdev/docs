@@ -1,0 +1,44 @@
+---
+title: Core Concepts
+description: Isolation guarantees, zero-storage pass-through, sync-or-poll execution, and per-key idempotency.
+---
+
+import ExecutionTopology from '../../../components/ExecutionTopology.astro';
+
+Runform is built around a simple premise: **the machinery is permanent; the workloads are ephemeral.** Keep your application on Vercel, Cloudflare Workers, Supabase Edge, or Lambda, and offload complex native tools that parse untrusted files (FFmpeg, LibreOffice, Poppler, cwebp, and Headless Chromium) to single-use microVMs.
+
+<ExecutionTopology />
+
+## Isolation Guarantees
+
+- **Single-use, hardware-isolated microVMs:** Every job executes inside its own dedicated microVM and is destroyed when your job ends. No filesystem state or memory is shared between jobs.
+- **No direct internet access:** Job microVMs have no direct outbound internet access. Remote URL fetches (when permitted by the calling key) and output uploads are mediated outside the execution sandbox, and private or internal network addresses are blocked.
+- **Zero-storage pass-through:** Stream outputs directly to your own S3, R2, or GCS bucket via `presigned_put`, `presigned_put_batch`, or `s3_prefix`. For `inline` text outputs, temporary artifacts expire automatically (1 hour default)—**we don’t store your document text in our database.**
+
+## Sync-or-Poll Execution (`wait`) & SSE Streaming
+
+`POST /v1/jobs` accepts an optional `wait` parameter (`0` to `30` seconds):
+
+- **Completed within `wait`:** Returns **`200 OK`** with finalized `outputs` and `billing`.
+- **Still running when `wait` expires:** Returns **`202 Accepted`** with `status: "queued" | "running"`, `poll_url`, and `events_url`.
+
+For live step transitions on longer pipelines, subscribe to `GET /v1/jobs/{job_id}/events` (Server-Sent Events) or attach a signed [webhook](/guides/storage-and-webhooks/#signed-webhooks).
+
+### Client Disconnect Behavior
+
+- **REST (`POST /v1/jobs`):** `cancel_on_disconnect` defaults to `false`. Dropping an HTTP connection leaves the job running unless you explicitly pass `"cancel_on_disconnect": true`.
+- **Remote MCP (`POST /mcp`):** For MCP `2026-07-28` clients, closing the stream cancels the running job unless `"detach_on_disconnect": true` is passed. Legacy `2025-11-25` MCP clients do not cancel on stream drop.
+
+## Idempotency (24-Hour Window)
+
+Pass `Idempotency-Key` (up to 128 characters) on `POST /v1/jobs` or `idempotency_key` on MCP execution tools:
+
+- **Scoped per API key:** Keys are scoped to `(organization, api_key, idempotency_key)` for 24 hours so separate agent keys never collide or discover each other’s jobs.
+- **Evaluated before budget and concurrency checks:** Retrying an identical request replays the existing job (`200` or `202`) even if your concurrency or spend cap is currently full.
+- **Presigned-URL tolerant:** Standard temporary signature query parameters (AWS/R2 SigV4, GCS, and Azure SAS) are stripped before request hashing so retries with freshly signed URLs still match.
+- **Conflict protection:** Reusing the same `Idempotency-Key` with a different request payload within 24 hours returns **`409 Conflict`** (`IDEMPOTENCY_KEY_CONFLICT`).
+- **Job recovery:** Recover a detached job anytime with `GET /v1/jobs?idempotency_key=<key>` or MCP `get_job(idempotency_key: "...")`.
+
+## Regions
+
+Specify `"region": "us-east"` (default). Additional regions will be documented as they become available in production.

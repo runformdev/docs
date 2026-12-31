@@ -1,0 +1,112 @@
+---
+title: Error Codes
+description: Self-healing error envelope structure, retry guarantees, and canonical HTTP error codes for the Runform API.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Every non-`2xx` Runform response returns a structured, machine-actionable JSON error envelope designed so both SDK callers and autonomous agents can recover without guessing.
+
+## Error Envelope
+
+```json
+{
+  "error": {
+    "code": "KEY_MONTHLY_CAP_EXCEEDED",
+    "message": "Cost reservation of 120.0 vCPU-sec exceeds remaining monthly key budget (80.0 vCPU-sec remaining).",
+    "retryable": true,
+    "field": "timeout_sec",
+    "received": 60,
+    "constraints": {
+      "remaining_vcpu_sec": 80.0,
+      "required_hold_vcpu_sec": 120.0,
+      "tier_vcpus": 2,
+      "max_affordable_timeout_sec": 40,
+      "reset_at": "2027-01-01T00:00:00Z"
+    },
+    "remediation": "Set timeout_sec <= 40 (or omit timeout_sec and set max_pages <= 10 on doc.prep) so the reservation fits within 80.0 vCPU-sec, or wait until reset_at.",
+    "docs_url": "https://docs.runform.dev/reference/errors"
+  }
+}
+```
+
+### Fields
+
+| Field | Always Present | Purpose |
+| :--- | :--- | :--- |
+| `code` | Yes | Stable machine-readable identifier (safe to match in code and share with support alongside `job_id`). |
+| `message` | Yes | Human-readable explanation of what happened and whether the job was billed. |
+| `retryable` | Yes | Whether retrying (immediately or after backoff / adjustment) can succeed. |
+| `step_id` / `field` | When relevant | Exact DAG step or request field that failed validation. |
+| `received` / `allowed_values` | When relevant | Offending input and valid alternatives. |
+| `constraints` | On limit/cap errors | Exact remaining budget (`remaining_vcpu_sec`), `max_affordable_timeout_sec`, `max_affordable_source_duration_sec`, and `reset_at`. |
+| `remediation` | When relevant | Concrete next action to fix the request. |
+
+## Canonical Error Codes
+
+### Validation & Conflicts (`400` / `409`)
+
+| Code | HTTP | Retryable | Meaning |
+| :--- | :--- | :--- | :--- |
+| `INVALID_DAG_CYCLE` | `400` | No | Step references form a cycle. |
+| `UNKNOWN_OP` | `400` | No | Operation name is not in `/v1/ops`. |
+| `UNKNOWN_REF` | `400` | No | A `$inputs.*` or `$steps.*` reference does not match an upstream input or step. |
+| `INVALID_STEP_PARAM` | `400` | No | Parameter type, range, or required combination is invalid for the operation. |
+| `DISALLOWED_ADVANCED_FLAG` | `400` | No | An unsupported field or filter type was passed in `advanced`. |
+| `TIMEOUT_EXCEEDS_KEY_LIMIT` | `400` | No | Explicit or duration-derived timeout exceeds `key.max_job_timeout_sec` or tier maximum. |
+| `SOURCE_DURATION_EXCEEDS_TIER_LIMIT` | `400` | No | Media duration exceeds the tier’s timeout capacity; split with `video.clip` or adjust parameters. |
+| `IDEMPOTENCY_KEY_CONFLICT` | `409` | No | Same `Idempotency-Key` was reused within 24 hours with a different canonical request payload. |
+
+### Authentication & Permissions (`401` / `403` / `404`)
+
+| Code | HTTP | Retryable | Meaning |
+| :--- | :--- | :--- | :--- |
+| `INVALID_API_KEY` | `401` | No | Missing, malformed, or unrecognized bearer token. |
+| `KEY_REVOKED` | `401` | No | The API key has been revoked. |
+| `OP_NOT_ALLOWED_FOR_KEY` | `403` | No | Operation is outside the key’s `allowed_ops` allowlist. |
+| `EXTERNAL_EGRESS_DISABLED_FOR_KEY` | `403` | No | Request requires outbound network access (`inputs.*.url`, `presigned_put*`, `webhook.url`, or browser URL fetch), but `allow_external_egress` is `false`. |
+| `STORAGE_PREFIX_NOT_ALLOWED_FOR_KEY` | `403` | No | Target `(connection_id, prefix)` is not in the key’s `allowed_storage_prefixes`. |
+| `STORAGE_CONNECTION_NOT_FOUND` | `404` | No | Referenced `connection_id` does not exist or was revoked. |
+
+### Budget & Concurrency (`429`)
+
+All `429` budget responses include `constraints` with `remaining_vcpu_sec`, `max_affordable_timeout_sec`, `max_affordable_source_duration_sec` (for media ops), and `reset_at`.
+
+| Code | HTTP | Retryable | Meaning |
+| :--- | :--- | :--- | :--- |
+| `KEY_HOURLY_CAP_EXCEEDED` | `429` | Yes | Cost reservation exceeds the key’s remaining hourly cap. |
+| `KEY_DAILY_CAP_EXCEEDED` | `429` | Yes | Cost reservation exceeds the key’s remaining daily cap. |
+| `KEY_MONTHLY_CAP_EXCEEDED` | `429` | Yes | Cost reservation exceeds the key’s remaining monthly cap. |
+| `ORG_QUOTA_EXCEEDED` | `429` | Yes | Organization monthly quota exhausted (with overage disabled). |
+| `CONCURRENCY_LIMIT_REACHED` | `429` | Yes | Active jobs reached the key or plan concurrency ceiling. Back off and retry. |
+
+### Inputs, Outputs & Media Safety (`413` / `422`)
+
+| Code | HTTP | Retryable | Meaning |
+| :--- | :--- | :--- | :--- |
+| `INPUT_TOO_LARGE` | `413` | No | Input exceeds tier size limit (`500 MB` on `standard`, `2 GB` on `heavy`) or `5 MB` inline limit. |
+| `OUTPUT_TOO_LARGE` | `413` | No | Output artifact exceeds supported upload size limits. |
+| `SSRF_TARGET_BLOCKED` | `422` | No | *"We can't fetch from this address. Use a public HTTPS URL, or upload the file instead."* |
+| `INPUT_FETCH_FAILED` | `422` | Yes | Upstream input URL returned an HTTP error or could not be fetched. |
+| `INPUT_FETCH_TIMEOUT` | `422` | Yes | Fetching the input URL timed out. |
+| `OUTPUT_UPLOAD_FAILED` | `422` | Yes | Uploading artifacts to your `presigned_put` or `s3_prefix` target failed (check URL expiry or bucket permissions). |
+| `OUTPUT_UPLOAD_COUNT_MISMATCH` | `422` | No | Step produced more artifacts than URLs provided to `presigned_put_batch`. Use `pack: "zip"` or `s3_prefix`. |
+| `OUTPUT_COUNT_LIMIT_EXCEEDED` | `422` | No | Job produced more than the `500` output-file limit per job. |
+| `ARCHIVE_ZIP_BOMB_DETECTED` | `422` | No | Archive exceeded expansion ratio, file count, or uncompressed byte safety caps. |
+| `CORRUPT_INPUT_MEDIA` | `422` | No | Input document or media file is truncated, encrypted, or unreadable. |
+| `UNSUPPORTED_MEDIA_FORMAT` | `422` | No | Input format or codec is not supported by the selected operation. |
+
+### Execution & Platform Faults (`504` / `503` / `500`)
+
+<Aside type="note">
+  **Zero-charge guarantee on platform faults:** Every `INFRA_*` error settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded, and is safe to retry with your `Idempotency-Key`.
+</Aside>
+
+| Code | HTTP | Billed? | Retryable | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `JOB_TIMED_OUT` | `504` | **Yes** (elapsed time) | With higher timeout | Job exceeded `timeout_sec`. Increase `timeout_sec`, pass `source_duration_sec`, or switch to `tier: "heavy"`. |
+| `INFRA_WORKER_LOST` | `503` | **No (`0.00`)** | Yes | *"We lost the machine running this job. You weren't charged, and it's safe to retry."* |
+| `INFRA_DISPATCH_EXHAUSTED` | `503` | **No (`0.00`)** | Yes | Job could not be scheduled after dispatch retries. Safe to retry. |
+| `INFRA_QUEUE_TIMEOUT` | `503` | **No (`0.00`)** | Yes | Job timed out waiting for execution capacity. Safe to retry. |
+| `INFRA_STORAGE_UNAVAILABLE` | `503` | **No (`0.00`)** | Yes | Ephemeral object storage was temporarily unreachable. Safe to retry. |
+| `INFRA_DB_UNAVAILABLE` | `503` | **No (`0.00`)** | Yes | Control plane storage was temporarily unreachable. Safe to retry. |

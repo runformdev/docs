@@ -1,0 +1,66 @@
+---
+title: Keys & Security
+description: Key prefixes, fail-closed agent guardrails, privilege attenuation, spend caps, execution isolation, and vulnerability reporting.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform is built for workloads that handle untrusted user uploads and autonomous AI agent loops. Every key carries explicit operational boundaries, and every job runs inside a single-use, hardware-isolated microVM with no direct internet access.
+
+## Key Prefixes & Capabilities
+
+Pass keys as bearer tokens via `Authorization: Bearer <token>`. All Runform keys share a distinct `runform_` prefix and built-in checksum so secret scanners can detect leaked tokens reliably.
+
+| Key Prefix | Intended Consumer | Default Policy & Scope |
+| :--- | :--- | :--- |
+| **`runform_live_`** | Application backends (Workers, Vercel, Lambda, servers) | Org-wide job and upload access. Defaults to plan concurrency, `max_job_timeout_sec: 900`, and `allow_external_egress: true`. Can manage jobs, uploads, storage connections, webhooks, and child keys. |
+| **`runform_agent_`** | Autonomous agents, headless MCP loops, CI jobs | **Fail-closed:** requires an explicit spend cap (API default `daily_cap_vcpu_sec: 1000`) and a non-empty `allowed_ops` list. Defaults to `max_job_timeout_sec: 300`, `allow_external_egress: false`, and `allowed_storage_prefixes: []`. **Isolated to its own jobs and uploads**; cannot manage keys, connections, or webhooks. |
+| **`runform_oauth_`** | Interactive MCP hosts *(planned)* | Issued via OAuth 2.1 consent with user-selected spend caps and engine groups; enforces the same fail-closed isolation model as `runform_agent_`. |
+
+### Creating a Scoped Agent Key
+
+Use a `runform_live_` key to mint tightly scoped `runform_agent_` keys via `POST /v1/keys`:
+
+```bash
+curl -sS -X POST https://api.runform.dev/v1/keys \
+  -H "Authorization: Bearer $RUNFORM_LIVE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "rag-ingestion-agent",
+    "key_prefix": "runform_agent_",
+    "allowed_ops": ["file.inspect", "doc.prep", "pdf.extract_text"],
+    "allow_external_egress": false,
+    "max_concurrency": 2,
+    "max_job_timeout_sec": 120,
+    "hourly_cap_vcpu_sec": 200,
+    "daily_cap_vcpu_sec": 1000,
+    "monthly_cap_vcpu_sec": 10000
+  }'
+```
+
+The plaintext token (`runform_agent_...`) is returned **once** in the `201 Created` response. Revoke any key immediately with `DELETE /v1/keys/{key_id}`.
+
+## Guardrails & Privilege Attenuation
+
+- **Strict privilege attenuation:** A restricted `runform_live_` key can never mint a child key with broader `allowed_ops`, higher spend caps, higher concurrency, a longer `max_job_timeout_sec`, broader `allowed_storage_prefixes`, or `allow_external_egress: true` if the parent key does not hold those permissions (`403`).
+- **Per-key job & upload isolation:** `runform_agent_` and `runform_oauth_` keys can read, stream, cancel, or reference **only** jobs and uploads created by that exact key. Lookups against another key’s job or upload return `404`.
+- **Fail-closed spend caps:** Keys support rolling `hourly_cap_vcpu_sec`, `daily_cap_vcpu_sec`, and `monthly_cap_vcpu_sec` caps in addition to the org’s monthly quota. Because Runform reserves the maximum cost up front (`tier_vcpus × timeout_sec`), a runaway loop cannot silently overshoot its cap.
+- **No external network access by default for agents:** When `allow_external_egress: false`, requests containing `inputs.*.url`, `presigned_put`, `presigned_put_batch`, `webhook.url`, or URL-based `browser.*` fetches are rejected with `403 EXTERNAL_EGRESS_DISABLED_FOR_KEY`. Agents should stage files via `/v1/uploads/presign` (`upload_id`) or `inline_text` and receive outputs via `ephemeral`, `inline`, or an explicitly allowlisted `s3_prefix` connection.
+
+## Execution Isolation & Network Access
+
+- **Single-use, hardware-isolated microVMs:** Every job executes in a dedicated microVM running complex native tools (FFmpeg, LibreOffice, Poppler, Chromium) that parse untrusted files. When the job ends, the microVM and its local workspace are destroyed.
+- **No direct internet access inside the sandbox:** Jobs cannot open arbitrary outbound connections. External URL fetches (`inputs.*.url`, `browser.*` with `url` or `allow_external_assets: true`) and webhook deliveries are allowed only when enabled on the caller’s key and must target public HTTPS endpoints. Requests targeting non-public or disallowed destinations fail with `422 SSRF_TARGET_BLOCKED`.
+- **Credentials stay out of the microVM:** Storage connection credentials (`conn_*`) and webhook signing secrets (`whsec_*`) are never mounted or exposed inside the execution sandbox.
+- **URL query parameter redaction:** Query strings and embedded URL credentials on presigned input, output, and webhook URLs are stripped before saving job history or delivery records.
+
+## Security & Vulnerability Reporting
+
+If you discover a security vulnerability in Runform’s API, SDK, or hosted infrastructure, please report it privately so we can investigate and remediate before public disclosure:
+
+- **Email:** [security@runform.dev](mailto:security@runform.dev)
+- **What to include:** Steps to reproduce, affected endpoint or SDK version, and any relevant `job_id` or request timestamps (do not include live customer secrets).
+
+<Aside type="tip">
+  Need a security summary, subprocessor list, or DPA for enterprise procurement? Contact [security@runform.dev](mailto:security@runform.dev) for documentation available under agreement.
+</Aside>

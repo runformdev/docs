@@ -1,0 +1,162 @@
+---
+title: Composite Recipes
+description: Turn Office documents, PDFs, archives, audio, and video into AI-ready Markdown, calibrated images, keyframes, and normalized audio chunks.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Recipes package common multi-step workflows into a single typed request with automatic timeout sizing and structured outputs.
+
+## `doc.prep`
+
+Unpacks `.zip` / `.tar` archives, converts Office documents (`.docx`, `.xlsx`, `.pptx`, `.odt`, `.rtf`, `.html`) to PDF via LibreOffice, extracts deterministic structured Markdown (headings, paragraphs, and pipe tables), and renders vision-calibrated page images (`png`, `jpeg`, or `webp`).
+
+- **Default tier:** `standard` (2 vCPU)
+- **Default timeout:** `max(20, 20 + 2 × max_pages)`
+
+### Key Parameters
+
+| Parameter | Type / Default | Description |
+| :--- | :--- | :--- |
+| `max_pages` | `int` (`<= 100`, default `20`) | Maximum pages rendered/extracted; emits an explicit warning if truncated |
+| `max_files` | `int` (`<= 100`, default `25`) | Maximum files processed when unpacking archives |
+| `unpack_archives` | `bool` (default `true`) | Automatically unpack `.zip` and `.tar` inputs safely |
+| `extract_format` | `"markdown" \| "text"` (default `"markdown"`) | Output text format |
+| `render_pages` | `bool` (default `true`) | Render page images alongside text extraction |
+| `image_format` | `"png" \| "jpeg" \| "webp"` (default `"webp"`) | Page render format |
+| `vision_preset` | `"compact_768px" \| "balanced_1024px" \| "high_1536px"` | Calibrated max dimension and DPI preset for vision models |
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+    ```ts
+    const job = await runform.prepDocument(
+      { uploadId: 'upl_EXAMPLE' },
+      {
+        max_pages: 20,
+        image_format: 'webp',
+        vision_preset: 'balanced_1024px',
+        extract_format: 'markdown',
+      },
+      { idempotencyKey: 'doc-prep-1' },
+    );
+    ```
+  </TabItem>
+  <TabItem label="REST v1">
+    ```json
+    {
+      "wait": 30,
+      "inputs": {
+        "doc": { "upload_id": "upl_EXAMPLE" }
+      },
+      "recipe": {
+        "name": "doc.prep",
+        "params": {
+          "max_pages": 20,
+          "image_format": "webp",
+          "vision_preset": "balanced_1024px",
+          "extract_format": "markdown"
+        }
+      }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `audio.prep`
+
+Extracts speech audio from any video or audio file, normalizes loudness to `-16 LUFS` (EBU R128), and splits cleanly on silence boundaries into chunks under 25 MB ready for transcription pipelines.
+
+- **Default tier:** `standard` (2 vCPU)
+- **Default timeout:** `max(60, 30 + ceil(0.05 × source_duration_sec))`
+
+### Key Parameters
+
+| Parameter | Type / Default | Description |
+| :--- | :--- | :--- |
+| `format` | `"opus" \| "mp3"` (default `"opus"`) | Output chunk audio codec |
+| `max_chunk_mb` | `number` (default `24`) | Maximum size per silence-split audio chunk |
+| `target_lufs` | `number` (default `-16`) | Target integrated loudness |
+| `emit_timestamps_json` | `bool` (default `false`) | Emit `timestamps.json` mapping each chunk to exact source start/end offsets |
+| `source_duration_sec` | `number` (optional) | Source length in seconds for accurate timeout sizing |
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+    ```ts
+    const job = await runform.prepMedia(
+      { uploadId: 'upl_EXAMPLE' },
+      {
+        mode: 'audio',
+        format: 'opus',
+        max_chunk_mb: 24,
+        emit_timestamps_json: true,
+        source_duration_sec: 1800,
+      },
+      { idempotencyKey: 'audio-prep-1' },
+    );
+    ```
+  </TabItem>
+  <TabItem label="REST v1">
+    ```json
+    {
+      "wait": 30,
+      "inputs": {
+        "media": { "upload_id": "upl_EXAMPLE" }
+      },
+      "recipe": {
+        "name": "audio.prep",
+        "params": {
+          "format": "opus",
+          "max_chunk_mb": 24,
+          "target_lufs": -16,
+          "emit_timestamps_json": true,
+          "source_duration_sec": 1800
+        }
+      }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `video.prep`
+
+Extracts scene-change deduplicated keyframes and an optional normalized, silence-split audio track (gracefully skipping audio on silent videos).
+
+- **Default tier:** `standard` (2 vCPU)
+- **Default timeout:** `max(90, 30 + ceil(0.08 × source_duration_sec))`
+
+### Key Parameters
+
+| Parameter | Type / Default | Description |
+| :--- | :--- | :--- |
+| `scene_threshold` | `0.01..1.0` (default `0.35`) | FFmpeg scene-change detection sensitivity |
+| `max_frames` | `int` (`<= 120`) | Maximum extracted keyframes |
+| `format` | `"jpeg" \| "webp"` (default `"jpeg"`) | Keyframe image format |
+| `max_width_px` | `int` (optional) | Maximum keyframe width in pixels |
+| `include_audio` | `bool` (default `true`) | Also run `audio.prep` when an audio stream is present |
+| `audio_format` | `"opus" \| "mp3"` (default `"opus"`) | Audio track codec when `include_audio` is `true` |
+| `emit_timestamps_json` | `bool` (default `false`) | Emit `timestamps.json` with frame and audio chunk timestamps |
+| `source_duration_sec` | `number` (optional) | Source length in seconds for timeout sizing |
+
+```json
+{
+  "wait": 25,
+  "inputs": {
+    "clip": { "upload_id": "upl_EXAMPLE" }
+  },
+  "recipe": {
+    "name": "video.prep",
+    "params": {
+      "scene_threshold": 0.35,
+      "max_frames": 24,
+      "format": "webp",
+      "include_audio": true,
+      "audio_format": "opus",
+      "emit_timestamps_json": true
+    }
+  }
+}
+```

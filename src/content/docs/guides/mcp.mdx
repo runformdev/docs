@@ -1,0 +1,93 @@
+---
+title: Remote MCP Server
+description: Connect coding agents and MCP hosts to Runform's stateless Streamable HTTP MCP server at mcp.runform.dev.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Runform ships a hosted, **stateless Streamable HTTP** Model Context Protocol (MCP) server so AI agents can inspect files, prepare documents and media, validate pipelines, and execute custom DAGs without bundling local binaries.
+
+- **Endpoint:** `POST https://mcp.runform.dev/mcp` *(also routed at `https://api.runform.dev/mcp`)*
+- **Protocol versions:** `2026-07-28` (primary) and `2025-11-25` (legacy compatibility)
+- **Authentication:** `Authorization: Bearer runform_agent_EXAMPLE` (or `runform_live_EXAMPLE`)
+
+## Client Configuration
+
+Create a scoped `runform_agent_` key with explicit spend caps and allowed operations (see [Keys & Security](/guides/keys-and-security/)), then register the remote server in your MCP client.
+
+<Tabs>
+  <TabItem label="MCP JSON Config">
+```json title="mcp.json"
+{
+  "mcpServers": {
+    "runform": {
+      "type": "http",
+      "url": "https://mcp.runform.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${RUNFORM_API_KEY}"
+      }
+    }
+  }
+}
+```
+  </TabItem>
+  <TabItem label="Direct JSON-RPC (curl)">
+```bash
+curl -sS -X POST https://mcp.runform.dev/mcp \
+  -H "Authorization: Bearer $RUNFORM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {}
+  }'
+```
+  </TabItem>
+</Tabs>
+
+<Aside type="note">
+  Interactive OAuth 2.1 browser consent with Client ID Metadata Documents (CIMD) and spend-cap presets is **planned**. Today, `/.well-known/oauth-protected-resource` publishes RFC 9728 discovery metadata and headless clients authenticate directly with scoped `runform_agent_` or `runform_live_` bearer tokens.
+</Aside>
+
+## Available Tools
+
+Runform exposes **8 MCP tools**. Every execution tool accepts optional `timeout_sec`, `idempotency_key`, and `detach_on_disconnect` (`false` by default).
+
+| Tool | Purpose | Key Inputs | What It Returns |
+| :--- | :--- | :--- | :--- |
+| **`get_budget`** | Check remaining hourly, daily, and monthly caps, concurrency, and permissions before planning work. | *(none)* | Remaining caps, org quota, `overage_enabled`, `active_jobs`, `max_concurrency`, `allowed_ops`, `allowed_storage_prefixes`, `allow_external_egress` |
+| **`create_upload_url`** | Mint a short-lived presigned PUT URL to stage a local file without BYO storage. | `filename`, `content_type`, `max_bytes` | `upload_id`, `put_url`, `expires_at`, `max_bytes` |
+| **`validate_pipeline`** | Dry-run validate a DAG or recipe and estimate its cost reservation (free). | `inputs`, `steps` or `recipe`, `tier`, `timeout_sec` | `valid`, `resolved_tier`, `resolved_timeout_sec`, `estimated_vcpu_sec_range`, `max_hold_vcpu_sec`, `warnings[]`, `errors[]` |
+| **`inspect_artifact`** | Fast metadata probe (`ffprobe`, PDF info, MIME type, archive listing; default `15s` / `30 vCPU-s`). | `source_url` or `upload_id`, `timeout_sec`, `idempotency_key` | MIME type, size, duration, codecs, resolution, page count, `recommended_tier` |
+| **`prep_document`** | Ergonomic wrapper over `doc.prep` (Office, PDF, or ZIP to Markdown + page images). | `source_url` or `upload_id`, `max_pages` (default `20`), `max_files`, `render_pages`, `image_format`, `vision_preset` | Page/file counts, short-TTL inline Markdown (or signed URL if larger than `128 KB`), signed page image URLs, `billing` |
+| **`prep_media`** | Ergonomic wrapper over `audio.prep` and `video.prep` (silence-split audio or scene keyframes). | `source_url` or `upload_id`, `mode` (`audio_for_transcription` \| `video_keyframes` \| `both`), `source_duration_sec`, `max_chunk_mb`, `max_frames` | Chunk/keyframe manifest with timestamps, durations, signed URLs, `billing` |
+| **`run_pipeline`** | Execute any composable multi-step DAG (defaults to `wait: 25` seconds). | `inputs`, `steps`, `outputs`, `tier`, `timeout_sec`, `wait`, `idempotency_key`, `detach_on_disconnect` | Terminal `outputs` + `billing`, or `job_id` + `status: "running"` if still executing after `wait` |
+| **`get_job`** | Poll status or fetch outputs for a long-running or detached job. | `job_id` **or** `idempotency_key` | Full compact `Job` object (progress, outputs, billing, error) |
+
+## Recommended Agent Loop
+
+Give autonomous agents a short, predictable workflow so they stay inside budget and recover cleanly from network drops:
+
+1. **Check budget & permissions** — Call `get_budget` once to confirm `allowed_ops`, `allow_external_egress`, and remaining `vCPU-sec`.
+2. **Stage local files (when egress is off)** — Call `create_upload_url`, upload the local bytes to `put_url`, and pass `upload_id` to subsequent tools.
+3. **Probe unknown files** — Call `inspect_artifact` (`15s` default timeout) to inspect page count or media duration before committing a larger job.
+4. **Dry-run complex pipelines** — Call `validate_pipeline` (free) to verify your timeout and reserved cost fit within remaining caps.
+5. **Execute with an `idempotency_key`** — Call `prep_document`, `prep_media`, or `run_pipeline` with a deterministic `idempotency_key`. If the connection drops, recover the exact job via `get_job(idempotency_key: "...")` without double-spending.
+
+## Stateless Transport & Disconnect Semantics
+
+`POST https://mcp.runform.dev/mcp` is fully stateless:
+
+- **No sticky sessions:** Requests do not require a persistent `Mcp-Session-Id` or standalone `GET /mcp` SSE stream (`GET /mcp` returns `405 Method Not Allowed`).
+- **Discovery (`2026-07-28`):** Implements `server/discover` advertising `supportedVersions: ["2026-07-28", "2025-11-25"]`, `capabilities.tools`, and `capabilities.extensions["io.modelcontextprotocol/tasks"]`. Legacy `2025-11-25` clients using `initialize` and `notifications/initialized` are also accepted statelessly.
+- **Progress notifications:** When a client supplies `_meta.progressToken`, Runform emits `notifications/progress` frames starting with the assigned `job_id`.
+- **Tasks extension:** Clients opting into `io.modelcontextprotocol/tasks` receive a durable `taskId` (equal to `job_id`) manageable with `tasks/get` and `tasks/cancel`.
+- **Disconnect behavior:**
+  - **`2026-07-28` clients:** Closing the HTTP response stream cancels the running job unless `detach_on_disconnect: true` was set (or the job was already returned as an async task).
+  - **`2025-11-25` (legacy) clients:** A dropped connection does **not** cancel the job; recover it using `get_job(idempotency_key: "...")`.
+
+<Aside type="caution">
+  `runform_agent_` keys have `allow_external_egress: false` by default and are isolated to their own jobs and uploads. Attempting to read another key’s job or upload returns `404`.
+</Aside>

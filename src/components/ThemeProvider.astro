@@ -1,0 +1,20 @@
+{/* Defaults first-time visitors to Warm Ivory ('light') Shop Manual theme while preserving Starlight's Light/Dark/Auto switcher */}
+<script is:inline>
+	(() => {
+		let stored = null;
+		try {
+			stored = localStorage.getItem('starlight-theme');
+			if (stored === null) {
+				localStorage.setItem('starlight-theme', 'light');
+				stored = 'light';
+			}
+		} catch {}
+		const theme =
+			stored === 'light' || stored === 'dark'
+				? stored
+				: window.matchMedia('(prefers-color-scheme: light)').matches
+					? 'light'
+					: 'dark';
+		document.documentElement.dataset.theme = theme;
+	})();
+</script>

@@ -1,0 +1,90 @@
+---
+title: REST API v1
+description: Complete REST v1 endpoint reference, authentication conventions, idempotency semantics, and OpenAPI 3.1 specification download.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+- **Base URL:** `https://api.runform.dev`
+- **Authentication:** `Authorization: Bearer <token>` (`runform_live_*`, `runform_agent_*`, or `runform_oauth_*`)
+- **OpenAPI 3.1 Spec:** Download [`/openapi.yaml`](/openapi.yaml) *(also served at `https://api.runform.dev/openapi.yaml`)*
+
+## Identifier Prefixes
+
+All public resource identifiers are lowercase, URL-safe, prefixed ULIDs:
+
+| Prefix | Resource | Example |
+| :--- | :--- | :--- |
+| `org_` | Organization | `org_EXAMPLE` |
+| `key_` | API or Agent Key | `key_EXAMPLE` |
+| `job_` | Pipeline Job | `job_EXAMPLE` |
+| `upl_` | Ephemeral Upload | `upl_EXAMPLE` |
+| `art_` | Output Artifact | `art_EXAMPLE` |
+| `conn_` | BYO Storage Connection | `conn_EXAMPLE` |
+| `whsec_` | Webhook Signing Secret | `whsec_EXAMPLE` |
+
+## Endpoints
+
+### Jobs & Validation
+
+| Method & Path | Purpose | Key Requirement | Billing |
+| :--- | :--- | :--- | :--- |
+| `POST /v1/validate` | Dry-run validate a DAG or recipe, verify permissions, and calculate resolved tier, timeout, cost reservation, and warnings. | Any | **Free** |
+| `POST /v1/jobs` | Submit a pipeline DAG or recipe. Supports `Idempotency-Key` header, `wait` (`0..30s`), `cancel_on_disconnect`, and `region` (`"us-east"` today; `"eu-central"` planned). | Any | Reserves `tier_vcpus × timeout_sec`; settles to actual elapsed slot-seconds |
+| `GET /v1/jobs` | List recent jobs (`?limit=1..100&status=...`) or look up a single job by 24-hour idempotency key (`?idempotency_key=...`). | Any *(agent keys: own jobs only)* | Free |
+| `GET /v1/jobs/{job_id}` | Fetch job status, step telemetry, outputs (including signed URLs and short-TTL inline content), and billing. | Any *(agent keys: own jobs only, else `404`)* | Free |
+| `GET /v1/jobs/{job_id}/events` | Stream live step transitions and terminal `event: job.completed` payload over Server-Sent Events (SSE). | Any *(agent keys: own jobs only, else `404`)* | Free |
+| `POST /v1/jobs/{job_id}/cancel` | Cancel a queued or running job. Queued = 100% refund; running = settles elapsed slot-seconds only. | Any *(agent keys: own jobs only, else `404`)* | Refunds unused balance |
+
+### Uploads & Usage
+
+| Method & Path | Purpose | Key Requirement | Billing |
+| :--- | :--- | :--- | :--- |
+| `POST /v1/uploads/presign` | Mint a short-lived presigned PUT URL (15-minute upload window, 2-hour object lifetime) and return `upload_id`. | Any *(agent keys: own uploads only)* | Free (auto-purged) |
+| `GET /v1/usage` | Inspect caller usage, active holds, remaining hourly/daily/monthly key caps, org monthly quota, concurrency, and key permissions. | Any | Free |
+
+### Storage Connections, Keys & Webhooks
+
+| Method & Path | Purpose | Key Requirement | Billing |
+| :--- | :--- | :--- | :--- |
+| `POST /v1/connections` | Register a BYO S3, Cloudflare R2, or GCS storage connection for `s3_prefix` outputs. | `runform_live_` | Free |
+| `GET /v1/connections` | List active storage connections (credentials omitted). | `runform_live_` | Free |
+| `DELETE /v1/connections/{conn_id}` | Revoke a storage connection. | `runform_live_` | Free |
+| `POST /v1/keys` | Create a scoped `runform_agent_` or `runform_live_` key (enforces strict privilege attenuation). | `runform_live_` | Free |
+| `GET /v1/keys` | List active API keys and caps. | `runform_live_` | Free |
+| `DELETE /v1/keys/{key_id}` | Revoke an API key immediately. | `runform_live_` | Free |
+| `POST /v1/webhooks/secret/rotate` | Generate or rotate the org’s `whsec_*` HMAC-SHA256 webhook signing secret (returned once). | `runform_live_` | Free |
+| `GET /v1/webhooks/deliveries` | List recent webhook delivery attempts (`?limit=1..100`) with redacted target URLs. | `runform_live_` | Free |
+
+### Public Discovery
+
+| Method & Path | Purpose | Key Requirement |
+| :--- | :--- | :--- |
+| `GET /` | Service identity and public discovery links. Returns `X-Runform-Machinery: permanent` and `X-Runform-Workloads: ephemeral`. | Public |
+| `GET /v1/ops` | Machine-readable catalog of all 18 operations. | Public |
+| `GET /v1/recipes` | Machine-readable catalog of composite recipes and default timeout formulas. | Public |
+| `GET /openapi.yaml` | OpenAPI 3.1 specification (YAML). | Public |
+| `GET /llms.txt` | Concise Markdown reference for LLMs and coding agents. | Public |
+| `GET /llms-full.txt` | Complete Markdown catalog of tiers, recipes, and operations. | Public |
+| `GET /.well-known/oauth-protected-resource` | RFC 9728 OAuth 2.1 Protected Resource Metadata for MCP clients. | Public |
+
+## Sync-or-Wait (`wait`) & Idempotency
+
+### `wait: 0..30`
+
+- **Finished within `wait`:** `POST /v1/jobs` returns **`200 OK`** with the completed `JobView` and finalized `billing`.
+- **Still running when `wait` expires:** Returns **`202 Accepted`** with `status: "queued" | "running"`, `poll_url`, and `events_url`.
+- **Client disconnect:** On REST `POST /v1/jobs`, `cancel_on_disconnect` defaults to `false` so jobs finish asynchronously even if a serverless caller drops the connection.
+
+### `Idempotency-Key`
+
+Pass `Idempotency-Key` (up to `128` characters) on `POST /v1/jobs`:
+
+- **24-hour per-key scope:** Scoped to `(org, api_key, key)` so independent agent keys never collide or discover each other’s jobs.
+- **Evaluated before budget and concurrency checks:** Retrying an identical request replays the existing job (`200` / `202`) even if your key’s spend cap or concurrency limit is currently full.
+- **Presigned URL normalization:** Ephemeral S3/R2 SigV4, GCS, and Azure SAS query parameters are stripped before hashing the canonical request, so retrying with freshly signed URLs for the same object replays cleanly.
+- **Conflict detection:** Reusing the same key with a different canonical payload within 24 hours returns **`409 Conflict`** (`IDEMPOTENCY_KEY_CONFLICT`).
+
+<Aside type="tip">
+  Need typed request/response interfaces in TypeScript? Install [`@runform/sdk`](/guides/sdk/) or generate clients directly from [`/openapi.yaml`](/openapi.yaml).
+</Aside>

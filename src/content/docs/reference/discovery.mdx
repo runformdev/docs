@@ -1,0 +1,41 @@
+---
+title: Machine Discovery (/llms.txt)
+description: Machine-readable endpoints for coding agents, LLMs, OpenAPI generators, and MCP clients.
+---
+
+Runform publishes first-class machine-readable discovery endpoints on both `docs.runform.dev` and `api.runform.dev` so coding agents, SDK generators, and MCP hosts can integrate accurately without scraping HTML.
+
+## Discovery Endpoints
+
+| Endpoint | Format | Purpose |
+| :--- | :--- | :--- |
+| [`https://docs.runform.dev/llms.txt`](/llms.txt) | `text/markdown` | Concise orientation for LLMs: endpoints, auth prefixes, billing unit, and key documentation links. |
+| [`https://docs.runform.dev/llms-full.txt`](/llms-full.txt) | `text/markdown` | Expanded reference including compute tiers, composite recipes, default timeout formulas, all 18 operations, and MCP tools. |
+| [`https://docs.runform.dev/openapi.yaml`](/openapi.yaml) | `application/yaml` | Public OpenAPI 3.1 specification for client codegen, schema validation, and API explorers. |
+| `https://api.runform.dev/v1/ops` | `application/json` | Live catalog of all supported operations and parameter summaries directly from the API. |
+| `https://api.runform.dev/v1/recipes` | `application/json` | Live catalog of composite recipes and default timeout formulas. |
+| `https://api.runform.dev/.well-known/oauth-protected-resource` | `application/json` | RFC 9728 OAuth 2.1 Protected Resource Metadata for MCP discovery. |
+
+## Quick Fetch
+
+```bash
+# Concise LLM overview
+curl -sS https://docs.runform.dev/llms.txt
+
+# Complete operation & recipe catalog
+curl -sS https://docs.runform.dev/llms-full.txt
+
+# OpenAPI 3.1 YAML specification
+curl -sS https://docs.runform.dev/openapi.yaml -o runform-openapi.yaml
+
+# Live JSON operation catalog
+curl -sS https://api.runform.dev/v1/ops
+```
+
+## Using Runform with Coding Agents
+
+When pointing an AI coding assistant at Runform:
+
+1. Give it `https://docs.runform.dev/llms.txt` (or `/llms-full.txt` for deep pipeline authoring).
+2. Connect the Remote MCP server at `POST https://mcp.runform.dev/mcp` with a spend-capped `runform_agent_` key so the agent can call `validate_pipeline`, `inspect_artifact`, `prep_document`, and `prep_media` directly.
+3. Remind the agent to call `POST /v1/validate` (or `validate_pipeline`) before submitting unfamiliar pipelines — validation is free and returns exact cost reservations and remediation hints.

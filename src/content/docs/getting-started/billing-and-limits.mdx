@@ -1,0 +1,74 @@
+---
+title: Billing & Limits
+description: Slot-second (vCPU-sec) billing, compute tiers, plans, cost reservation, timeout formulas, and request bounds.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform meters compute in **allocated slot-seconds (`vCPU-sec`)**:
+
+```text
+vCPU-sec = tier vCPUs × execution wall seconds
+```
+
+Usage is tracked at `0.1 vCPU-sec` precision with no per-GB transfer tax and no expiring credit multipliers.
+
+## Plans & Pricing
+
+| Plan | Monthly Price | Included Quota | Included Rate | Overage Rate | Concurrency | Priority |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Hobby** | $0 / mo | 2,000 vCPU-s | — | Hard cap (none) | 2 jobs | Standard |
+| **Builder** | $29 / mo | 60,000 vCPU-s | $0.00048 / vCPU-s | $0.00060 / vCPU-s | 10 jobs | Standard |
+| **Scale** | $99 / mo | 300,000 vCPU-s | $0.00033 / vCPU-s | $0.00045 / vCPU-s | 25 jobs | Priority lane + reserved capacity |
+
+## Cost Reservation & Platform Fault Guarantee
+
+**We reserve the maximum cost up front and refund what you don’t use.**
+
+When you submit a job, Runform reserves `tier_vcpus × timeout_sec` against your remaining quota and key caps. When the job settles, you are billed only for actual execution wall time and the unused balance is immediately refunded.
+
+- **Queued cancellation:** Canceling a queued job releases 100% of the reserved cost (`0 vCPU-s` billed).
+- **Running cancellation:** Canceling a running job settles only elapsed slot-seconds and refunds the remainder.
+- **Platform faults (`INFRA_*`):** If a platform or storage fault interrupts a job, it settles at **`0.00 vCPU-s` billed** with 100% of the reserved cost refunded.
+- **Timeout (`JOB_TIMED_OUT`):** If a job exceeds its `timeout_sec`, elapsed slot-seconds are billed. Use `POST /v1/validate` before submitting long workloads so your timeout fits your file size.
+
+## Compute Tiers
+
+| Tier | Compute & Memory | Default Timeout | Max Timeout | Max Uploaded Input |
+| :--- | :--- | :--- | :--- | :--- |
+| **`standard`** | 2 vCPU · 2 GiB RAM | `60s` (`120 vCPU-s` reserved) | `300s` (`600 vCPU-s`) | 500 MB |
+| **`heavy`** | 4 vCPU · 8 GiB RAM | `120s` (`480 vCPU-s` reserved) | `900s` (`3,600 vCPU-s`) | 2 GB |
+
+When `tier` is omitted or set to `"auto"`, Runform automatically selects `heavy` for `video.transcode` and `standard` for all other operations.
+
+## Default Timeout Formulas (No Silent Clamping)
+
+When `timeout_sec` is omitted, Runform computes a tight default from your parameters and **never silently clamps** a duration-derived timeout below what the workload requires:
+
+| Operation / Recipe | Default Timeout (when `timeout_sec` omitted) | Notes |
+| :--- | :--- | :--- |
+| **`file.inspect`** | `15s` (`30 vCPU-s` reserved) | Fast metadata probe |
+| **`doc.prep`** | `max(20, 20 + 2 × max_pages)` | Lowering `max_pages` directly lowers the reserved cost |
+| **`audio.prep`** | `max(60, 30 + ceil(0.05 × source_duration_sec))` | `60s` when `source_duration_sec` is omitted |
+| **`video.prep`** | `max(90, 30 + ceil(0.08 × source_duration_sec))` | `90s` when `source_duration_sec` is omitted |
+| **`video.transcode`** | `max(120, 60 + ceil(1.5 × source_duration_sec))` | `120s` when `source_duration_sec` is omitted (emits an advisory warning) |
+
+<Aside type="tip">
+  If a calculated timeout exceeds your key’s `max_job_timeout_sec`, tier limit, or remaining spend cap, `POST /v1/validate` and `POST /v1/jobs` reject immediately with `constraints.max_affordable_timeout_sec` or `constraints.max_affordable_source_duration_sec` so you can adjust cleanly without risking a mid-run timeout.
+</Aside>
+
+## Request & Artifact Bounds
+
+| Bound | Limit |
+| :--- | :--- |
+| Max inputs per job | 32 |
+| Max steps per DAG | 32 |
+| Max named outputs per job | 32 |
+| Max uploaded output files per job | 500 |
+| Max `presigned_put_batch` URLs | 100 (use `pack: "zip"` or `s3_prefix` for >100 files) |
+| Max `inline_text` / `inline_base64` input size | 5 MB |
+| Max `inline` output size (`max_bytes`) | 512 KB (`524,288` bytes; overflows cleanly to an `ephemeral` download URL if larger) |
+| Ephemeral upload lifetime (`/v1/uploads/presign`) | 15-minute PUT window · 2-hour object lifetime (auto-extended while attached to a job) |
+| Ephemeral output TTL (`ephemeral` / `inline`) | Default 1 hour (`3600s`), max 1 hour (`3600s`) |
+| Max `video.transcode` advanced filters | 16 |
+| `Idempotency-Key` length & TTL | Up to 128 characters · 24 hours |

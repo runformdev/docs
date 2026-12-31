@@ -1,0 +1,1112 @@
+openapi: 3.1.0
+info:
+  title: Runform API
+  version: "1.0.0"
+  summary: Composable, hardware-isolated heavy-binary pipelines for serverless apps and AI agents.
+  description: |
+    Runform executes composable document, media, archive, and headless Chromium pipelines
+    inside single-use, hardware-isolated microVMs (FFmpeg, LibreOffice, Poppler, Chromium)
+    with slot-second (`vCPU-second`) billing and zero-storage BYO S3, Cloudflare R2, or GCS
+    output streaming. We reserve the maximum cost up front and refund what you don't use.
+
+    - **Documentation:** `https://docs.runform.dev`
+    - **Machine discovery:** `GET /llms.txt`, `GET /llms-full.txt`, `GET /v1/ops`, `GET /v1/recipes`
+    - **Stateless Remote MCP (2026-07-28 + 2025-11-25):** `POST https://mcp.runform.dev/mcp`
+    - **TypeScript/JS SDK:** `@runform/sdk` (`https://www.npmjs.com/package/@runform/sdk`)
+  contact:
+    name: Runform
+    url: https://runform.dev
+servers:
+  - url: https://api.runform.dev
+    description: Production API
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Discovery
+    description: Public operations, recipes, and schema discovery.
+  - name: Jobs
+    description: Validate, submit, inspect, stream, and cancel pipeline jobs.
+  - name: Uploads
+    description: Short-lived presigned temporary uploads for local files.
+  - name: Usage
+    description: Live rolling caps, org quota, concurrency, and key permissions.
+  - name: Connections
+    description: BYO S3/R2/GCS storage connections (`runform_live_` keys only).
+  - name: Keys
+    description: Fail-closed scoped API/agent key management (`runform_live_` keys only).
+  - name: Webhooks
+    description: Signed HMAC-SHA256 webhook secrets and delivery history (`runform_live_` keys only).
+
+paths:
+  /:
+    get:
+      tags: [Discovery]
+      operationId: getRoot
+      summary: Service identity and discovery links
+      security: []
+      responses:
+        "200":
+          description: Service discovery response
+          headers:
+            X-Runform-Machinery:
+              schema: { type: string, const: permanent }
+            X-Runform-Workloads:
+              schema: { type: string, const: ephemeral }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RootResponse"
+
+  /openapi.yaml:
+    get:
+      tags: [Discovery]
+      operationId: getOpenAPISpec
+      summary: OpenAPI 3.1 specification (YAML)
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.1 YAML document
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+  /llms.txt:
+    get:
+      tags: [Discovery]
+      operationId: getLLMsTxt
+      summary: Concise LLM-oriented discovery summary
+      security: []
+      responses:
+        "200":
+          description: Markdown discovery summary
+          content:
+            text/markdown:
+              schema:
+                type: string
+
+  /llms-full.txt:
+    get:
+      tags: [Discovery]
+      operationId: getLLMsFullTxt
+      summary: Full LLM-oriented catalog of tiers, recipes, and operations
+      security: []
+      responses:
+        "200":
+          description: Markdown complete catalog
+          content:
+            text/markdown:
+              schema:
+                type: string
+
+  /.well-known/oauth-protected-resource:
+    get:
+      tags: [Discovery]
+      operationId: getOAuthProtectedResource
+      summary: RFC 9728 OAuth 2.1 Protected Resource Metadata for MCP
+      security: []
+      responses:
+        "200":
+          description: Protected resource metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resource, bearer_methods_supported, resource_documentation]
+                properties:
+                  resource: { type: string, format: uri }
+                  bearer_methods_supported:
+                    type: array
+                    items: { type: string }
+                  resource_documentation: { type: string, format: uri }
+
+  /v1/ops:
+    get:
+      tags: [Discovery]
+      operationId: listOps
+      summary: List supported pipeline operations
+      security: []
+      responses:
+        "200":
+          description: Supported DAG operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ops]
+                properties:
+                  ops:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OpInfo"
+
+  /v1/recipes:
+    get:
+      tags: [Discovery]
+      operationId: listRecipes
+      summary: List high-level composite prep recipes
+      security: []
+      responses:
+        "200":
+          description: Supported recipes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recipes]
+                properties:
+                  recipes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecipeInfo"
+
+  /v1/validate:
+    post:
+      tags: [Jobs]
+      operationId: validateJob
+      summary: Dry-run validate a pipeline DAG or recipe (free)
+      description: |
+        Validates DAG structure, parameters, key permissions, storage prefixes, and budget or
+        timeout constraints without reserving quota or launching a microVM.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobRequest"
+      responses:
+        "200":
+          description: Validation outcome with resolved tier, timeout, cost reservation, warnings, and errors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationResult"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/jobs:
+    post:
+      tags: [Jobs]
+      operationId: submitJob
+      summary: Submit a pipeline DAG or recipe
+      description: |
+        Reserves the maximum cost (`tier_vcpus * timeout_sec`) up front and dispatches the job,
+        refunding unused balance when the job settles. When `wait` is set (`1..30` seconds),
+        returns `200 OK` if the job finishes within the window or `202 Accepted` with `poll_url`
+        and `events_url` if still running.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional 24-hour per-key idempotency key (up to 128 chars). Evaluated before budget and concurrency checks.
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JobRequest"
+      responses:
+        "200":
+          description: Job reached terminal state within `wait` window (or idempotent replay of finished job)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobView"
+        "202":
+          description: Job accepted and queued/running asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobView"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/ErrorResponse"
+        "502":
+          $ref: "#/components/responses/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/ErrorResponse"
+    get:
+      tags: [Jobs]
+      operationId: listOrLookupJobs
+      summary: List recent jobs or look up a job by its 24-hour Idempotency-Key
+      description: |
+        When `idempotency_key` is provided, returns the single matching `JobView`.
+        Otherwise returns recent jobs ordered newest-first (`{"jobs": [...]}`), scoped to the
+        caller's key for `runform_agent_`/`runform_oauth_` keys or org-wide for `runform_live_` keys.
+      parameters:
+        - name: idempotency_key
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending_dispatch, queued, running, succeeded, failed, timed_out, cancelled]
+      responses:
+        "200":
+          description: 'Single `JobView` (when `idempotency_key` is set) or `{ "jobs": JobView[] }` list'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/JobView"
+                  - type: object
+                    required: [jobs]
+                    properties:
+                      jobs:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/JobView"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/jobs/{job_id}:
+    get:
+      tags: [Jobs]
+      operationId: getJob
+      summary: Fetch job status, outputs, and billing
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: Current job state (dynamically hydrates short-TTL inline outputs and signed ephemeral URLs)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobView"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/jobs/{job_id}/events:
+    get:
+      tags: [Jobs]
+      operationId: streamJobEvents
+      summary: Stream live job progress and completion via Server-Sent Events (SSE)
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: "SSE event stream ending with `event: job.completed` containing the committed `JobView`."
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/jobs/{job_id}/cancel:
+    post:
+      tags: [Jobs]
+      operationId: cancelJob
+      summary: Cancel a queued or running job
+      description: Queued jobs receive a 100% refund; running jobs settle only elapsed billable compute time.
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+      responses:
+        "200":
+          description: Cancelled (or already terminal) job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobView"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/uploads/presign:
+    post:
+      tags: [Uploads]
+      operationId: presignUpload
+      summary: Mint a short-lived presigned PUT URL for uploading a local file
+      description: |
+        Creates a 2-hour temporary upload slot bound to the caller's key and returns a
+        15-minute presigned `put_url`. Pass the returned `upload_id` in `inputs.<name>.upload_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresignUploadRequest"
+      responses:
+        "200":
+          description: Presigned upload target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresignUploadResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/usage:
+    get:
+      tags: [Usage]
+      operationId: getUsage
+      summary: Inspect caller budget, rolling caps, concurrency, and permissions
+      responses:
+        "200":
+          description: Current usage and permission snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/connections:
+    post:
+      tags: [Connections]
+      operationId: createConnection
+      summary: Register a BYO S3/R2/GCS storage connection (`runform_live_` only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConnectionRequest"
+      responses:
+        "201":
+          description: Created storage connection (credentials omitted)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageConnection"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+    get:
+      tags: [Connections]
+      operationId: listConnections
+      summary: List active org storage connections (`runform_live_` only)
+      responses:
+        "200":
+          description: Active storage connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StorageConnection"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/connections/{conn_id}:
+    delete:
+      tags: [Connections]
+      operationId: deleteConnection
+      summary: Revoke a storage connection (`runform_live_` only)
+      parameters:
+        - name: conn_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: conn_EXAMPLE
+      responses:
+        "204":
+          description: Storage connection revoked
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/keys:
+    post:
+      tags: [Keys]
+      operationId: createKey
+      summary: Create a scoped agent or live API key (`runform_live_` only)
+      description: |
+        Enforces strict privilege attenuation: a restricted or capped `runform_live_` key cannot
+        mint a key with broader ops, external egress, higher caps, or broader storage prefixes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKeyRequest"
+      responses:
+        "201":
+          description: Created key metadata and one-time plaintext bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateKeyResponse"
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+    get:
+      tags: [Keys]
+      operationId: listKeys
+      summary: List active org API keys (`runform_live_` only)
+      responses:
+        "200":
+          description: Active API keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/KeySummary"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/keys/{key_id}:
+    delete:
+      tags: [Keys]
+      operationId: deleteKey
+      summary: Revoke an API key (`runform_live_` only)
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: key_EXAMPLE
+      responses:
+        "204":
+          description: API key revoked
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/webhooks/secret/rotate:
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookSecret
+      summary: Rotate org HMAC-SHA256 webhook signing secret (`runform_live_` only)
+      responses:
+        "200":
+          description: Newly generated `whsec_*` signing secret (shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateWebhookSecretResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+  /v1/webhooks/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: List recent webhook delivery attempts (`runform_live_` only)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Recent webhook deliveries with redacted target URLs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveries]
+                properties:
+                  deliveries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WebhookDeliveryRecord"
+        "401":
+          $ref: "#/components/responses/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/ErrorResponse"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Checksummed Runform API key (`runform_live_*`, `runform_agent_*`, or `runform_oauth_*`).
+
+  parameters:
+    JobID:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: job_EXAMPLE
+
+  responses:
+    ErrorResponse:
+      description: Self-healing machine-actionable Runform error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    RootResponse:
+      type: object
+      required: [service, status, message, endpoints]
+      properties:
+        service: { type: string }
+        status: { type: string }
+        message: { type: string }
+        endpoints:
+          type: object
+          required: [ops, recipes, mcp, llms, openapi]
+          properties:
+            ops: { type: string }
+            recipes: { type: string }
+            mcp: { type: string }
+            llms: { type: string }
+            openapi: { type: string }
+
+    OpInfo:
+      type: object
+      required: [name, category, engine, summary, default_tier, multi_output, multi_input, params_summary]
+      properties:
+        name: { type: string }
+        category: { type: string }
+        engine: { type: string }
+        summary: { type: string }
+        default_tier: { type: string, enum: [standard, heavy] }
+        multi_output: { type: boolean }
+        multi_input: { type: boolean }
+        needs_egress_optional: { type: boolean }
+        params_summary: { type: string }
+        allowed_params:
+          type: array
+          items: { type: string }
+
+    RecipeInfo:
+      type: object
+      required: [name, summary, default_tier, timeout_formula]
+      properties:
+        name: { type: string, enum: [doc.prep, audio.prep, video.prep] }
+        summary: { type: string }
+        default_tier: { type: string, enum: [standard, heavy] }
+        timeout_formula: { type: string }
+
+    JobRequest:
+      type: object
+      properties:
+        region:
+          type: string
+          enum: [us-east, eu-central]
+          default: us-east
+          description: Execution region (`us-east` is available today; `eu-central` is planned).
+        tier:
+          type: string
+          enum: [auto, standard, heavy]
+          default: auto
+        timeout_sec:
+          type: integer
+          minimum: 1
+          maximum: 900
+        wait:
+          type: integer
+          minimum: 0
+          maximum: 30
+          default: 0
+        cancel_on_disconnect:
+          type: boolean
+          default: false
+        inputs:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/InputSpec"
+          description: Named input sources (optional only for URL-driven `browser.*` pipelines).
+        steps:
+          type: array
+          maxItems: 32
+          items:
+            $ref: "#/components/schemas/StepSpec"
+        recipe:
+          $ref: "#/components/schemas/RecipeSpec"
+        outputs:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/OutputSpec"
+        output_defaults:
+          $ref: "#/components/schemas/OutputDestination"
+        webhook:
+          $ref: "#/components/schemas/WebhookSpec"
+
+    InputSpec:
+      type: object
+      description: Supply exactly one of `url`, `upload_id`, `inline_text`, or `inline_base64`.
+      properties:
+        url: { type: string, format: uri }
+        upload_id: { type: string, example: upl_EXAMPLE }
+        inline_text: { type: string }
+        inline_base64: { type: string }
+        filename: { type: string }
+        source_duration_sec: { type: number, minimum: 0 }
+
+    StepSpec:
+      type: object
+      required: [id, op]
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        op:
+          type: string
+          enum:
+            - file.inspect
+            - archive.extract
+            - doc.to_pdf
+            - pdf.extract_text
+            - pdf.rasterize
+            - pdf.merge
+            - pdf.split
+            - doc.prep
+            - audio.prep
+            - video.prep
+            - video.transcode
+            - video.clip
+            - video.keyframes
+            - audio.extract
+            - audio.normalize
+            - audio.silence_split
+            - browser.render_pdf
+            - browser.screenshot
+        input: { type: string, description: "Reference such as `$inputs.doc` or `$steps.pdf.output`." }
+        inputs:
+          type: array
+          items: { type: string }
+        params:
+          type: object
+          additionalProperties: true
+        advanced:
+          type: object
+          additionalProperties: true
+
+    RecipeSpec:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          enum: [doc.prep, audio.prep, video.prep]
+        params:
+          type: object
+          additionalProperties: true
+
+    OutputSpec:
+      type: object
+      required: [from, destination]
+      properties:
+        from:
+          type: string
+          description: "Step output reference such as `$steps.pdf.output` or `$steps.pages.outputs`."
+        destination:
+          $ref: "#/components/schemas/OutputDestination"
+
+    OutputDestination:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [presigned_put, presigned_put_batch, s3_prefix, ephemeral, inline]
+        url: { type: string, format: uri }
+        pack: { type: string, enum: [zip, tar] }
+        urls:
+          type: array
+          maxItems: 100
+          items: { type: string, format: uri }
+        connection_id: { type: string, example: conn_EXAMPLE }
+        prefix: { type: string }
+        ttl_sec: { type: integer, minimum: 60, maximum: 3600 }
+        max_bytes: { type: integer, minimum: 1, maximum: 524288 }
+        purge_on_read: { type: boolean }
+
+    WebhookSpec:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Public HTTPS port-443 webhook endpoint.
+
+    ValidationResult:
+      type: object
+      required: [valid, resolved_region, resolved_tier, tier_vcpus, resolved_timeout_sec, max_hold_vcpu_sec, estimated_vcpu_sec_range]
+      properties:
+        valid: { type: boolean }
+        resolved_region: { type: string }
+        resolved_tier: { type: string, enum: [standard, heavy] }
+        tier_vcpus: { type: integer }
+        resolved_timeout_sec: { type: integer }
+        max_hold_vcpu_sec: { type: number }
+        estimated_vcpu_sec_range:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items: { type: number }
+        max_affordable_timeout_sec: { type: integer }
+        max_affordable_source_duration_sec: { type: integer }
+        warnings:
+          type: array
+          items: { type: string }
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIError"
+
+    JobView:
+      type: object
+      required: [id, status, region, lane, tier, tier_vcpus, timeout_sec, created_at, billing]
+      properties:
+        id: { type: string, example: job_EXAMPLE }
+        status:
+          type: string
+          enum: [pending_dispatch, queued, running, succeeded, failed, timed_out, cancelled]
+        region: { type: string }
+        lane: { type: string, enum: [priority, standard, free] }
+        tier: { type: string, enum: [standard, heavy] }
+        tier_vcpus: { type: integer }
+        timeout_sec: { type: integer }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        poll_url: { type: string, format: uri }
+        events_url: { type: string, format: uri }
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/StepSummary"
+        outputs:
+          type: object
+          additionalProperties:
+            oneOf:
+              - $ref: "#/components/schemas/OutputArtifactView"
+              - type: array
+                items:
+                  $ref: "#/components/schemas/OutputArtifactView"
+        warnings:
+          type: array
+          items: { type: string }
+        billing:
+          $ref: "#/components/schemas/JobBillingView"
+        error:
+          $ref: "#/components/schemas/APIError"
+
+    StepSummary:
+      type: object
+      required: [id, op, status, wall_ms]
+      properties:
+        id: { type: string }
+        op: { type: string }
+        status: { type: string }
+        wall_ms: { type: integer }
+        warnings:
+          type: array
+          items: { type: string }
+
+    OutputArtifactView:
+      type: object
+      required: [kind, mime_type, size_bytes, destination]
+      properties:
+        kind: { type: string, enum: [artifact, inline] }
+        filename: { type: string }
+        mime_type: { type: string }
+        size_bytes: { type: integer }
+        sha256: { type: string }
+        destination: { type: string }
+        expires_at: { type: string, format: date-time }
+        download_url: { type: string, format: uri }
+        content: { type: string }
+        expired: { type: boolean }
+
+    JobBillingView:
+      type: object
+      required: [reserved_vcpu_sec]
+      properties:
+        reserved_vcpu_sec: { type: number }
+        billed_vcpu_sec: { type: number }
+        refunded_vcpu_sec: { type: number }
+        wall_ms: { type: integer }
+
+    PresignUploadRequest:
+      type: object
+      required: [filename]
+      properties:
+        filename: { type: string }
+        content_type: { type: string }
+        max_bytes: { type: integer, minimum: 1, maximum: 2147483648 }
+        content_length:
+          type: integer
+          minimum: 1
+          maximum: 2147483648
+          description: Optional exact byte size of the object to upload. When provided, Content-Length is signed into the presigned PUT URL so storage rejects mismatched sizes.
+
+    PresignUploadResponse:
+      type: object
+      required: [upload_id, put_url, expires_at, max_bytes]
+      properties:
+        upload_id: { type: string, example: upl_EXAMPLE }
+        put_url: { type: string, format: uri }
+        expires_at: { type: string, format: date-time }
+        max_bytes: { type: integer }
+
+    AllowedStoragePrefix:
+      type: object
+      required: [connection_id, prefix]
+      properties:
+        connection_id: { type: string, example: conn_EXAMPLE }
+        prefix: { type: string }
+
+    UsageResponse:
+      type: object
+      required:
+        - org_id
+        - plan_tier
+        - api_key_id
+        - key_prefix
+        - active_jobs
+        - max_concurrency
+        - org_active_jobs
+        - org_max_concurrency
+        - max_job_timeout_sec
+        - overage_enabled
+        - hourly_used_vcpu_sec
+        - daily_used_vcpu_sec
+        - monthly_used_vcpu_sec
+        - org_monthly_used_vcpu_sec
+        - allow_external_egress
+      properties:
+        org_id: { type: string, example: org_EXAMPLE }
+        plan_tier: { type: string, enum: [hobby, builder, scale] }
+        api_key_id: { type: string, example: key_EXAMPLE }
+        key_prefix: { type: string }
+        active_jobs: { type: integer }
+        max_concurrency: { type: integer }
+        org_active_jobs: { type: integer }
+        org_max_concurrency: { type: integer }
+        max_job_timeout_sec: { type: integer }
+        overage_enabled: { type: boolean }
+        hourly_used_vcpu_sec: { type: number }
+        daily_used_vcpu_sec: { type: number }
+        monthly_used_vcpu_sec: { type: number }
+        org_monthly_used_vcpu_sec: { type: number }
+        remaining_hourly_vcpu_sec: { type: number }
+        remaining_daily_vcpu_sec: { type: number }
+        remaining_monthly_vcpu_sec: { type: number }
+        remaining_org_monthly_vcpu_sec: { type: number }
+        allowed_ops:
+          type: array
+          items: { type: string }
+        allowed_storage_prefixes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowedStoragePrefix"
+        allow_external_egress: { type: boolean }
+
+    CreateConnectionRequest:
+      type: object
+      required: [name, provider, bucket, access_key_id, secret_access_key]
+      properties:
+        name: { type: string }
+        provider: { type: string, enum: [s3, r2, gcs] }
+        bucket: { type: string }
+        region: { type: string }
+        endpoint_url: { type: string, format: uri }
+        allowed_prefix: { type: string }
+        access_key_id: { type: string }
+        secret_access_key: { type: string }
+        session_token: { type: string }
+
+    StorageConnection:
+      type: object
+      required: [id, name, provider, bucket, allowed_prefix, created_at]
+      properties:
+        id: { type: string, example: conn_EXAMPLE }
+        name: { type: string }
+        provider: { type: string }
+        bucket: { type: string }
+        region: { type: string }
+        endpoint_url: { type: string }
+        allowed_prefix: { type: string }
+        created_at: { type: string, format: date-time }
+
+    CreateKeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        key_prefix:
+          type: string
+          enum: [runform_agent_, runform_live_]
+          default: runform_agent_
+        allowed_ops:
+          type: array
+          items: { type: string }
+        allowed_storage_prefixes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowedStoragePrefix"
+        allow_external_egress: { type: boolean }
+        max_concurrency: { type: integer, minimum: 1 }
+        max_job_timeout_sec: { type: integer, minimum: 1, maximum: 900 }
+        hourly_cap_vcpu_sec: { type: number, minimum: 0 }
+        daily_cap_vcpu_sec: { type: number, minimum: 0 }
+        monthly_cap_vcpu_sec: { type: number, minimum: 0 }
+
+    KeySummary:
+      type: object
+      required: [id, name, key_prefix, allowed_storage_prefixes, allow_external_egress, max_job_timeout_sec, created_at]
+      properties:
+        id: { type: string, example: key_EXAMPLE }
+        name: { type: string }
+        key_prefix: { type: string }
+        allowed_ops:
+          type: array
+          items: { type: string }
+        allowed_storage_prefixes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowedStoragePrefix"
+        allow_external_egress: { type: boolean }
+        max_concurrency: { type: integer }
+        max_job_timeout_sec: { type: integer }
+        hourly_cap_vcpu_ds: { type: integer, description: "Hourly spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
+        daily_cap_vcpu_ds: { type: integer, description: "Daily spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
+        monthly_cap_vcpu_ds: { type: integer, description: "Monthly spend cap in deci-seconds (10 ds = 1.0 vCPU-sec)." }
+        created_at: { type: string, format: date-time }
+
+    CreateKeyResponse:
+      type: object
+      required: [key, token]
+      properties:
+        key:
+          $ref: "#/components/schemas/KeySummary"
+        token:
+          type: string
+          description: One-time plaintext bearer token.
+
+    RotateWebhookSecretResponse:
+      type: object
+      required: [webhook_secret, rotated_at]
+      properties:
+        webhook_secret: { type: string, example: whsec_EXAMPLE }
+        rotated_at: { type: string, format: date-time }
+
+    WebhookDeliveryRecord:
+      type: object
+      required: [id, job_id, event_type, target_url, status, attempt_count, created_at]
+      properties:
+        id: { type: string, example: del_EXAMPLE }
+        job_id: { type: string, example: job_EXAMPLE }
+        event_type: { type: string }
+        target_url: { type: string, description: "Redacted webhook target URL (query parameters stripped)." }
+        status: { type: string, enum: [pending, delivered, failed] }
+        attempt_count: { type: integer }
+        last_http_status: { type: integer }
+        last_error: { type: string }
+        delivered_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    WebhookEnvelope:
+      type: object
+      description: Signed JSON body POSTed to customer webhook URLs with `X-Runform-Signature`.
+      required: [id, event, created_at, job]
+      properties:
+        id: { type: string, example: del_EXAMPLE }
+        event: { type: string, enum: [job.succeeded, job.failed, job.timed_out, job.cancelled] }
+        created_at: { type: string, format: date-time }
+        job:
+          $ref: "#/components/schemas/JobView"
+
+    APIError:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean }
+        step_id: { type: string }
+        field: { type: string }
+        received: {}
+        allowed_values:
+          type: array
+          items: { type: string }
+        constraints:
+          type: object
+          additionalProperties: true
+        remediation: { type: string }
+        docs_url: { type: string, format: uri }
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/APIError"

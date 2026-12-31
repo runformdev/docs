@@ -1,0 +1,138 @@
+---
+title: Quickstart
+description: Run your first hardware-isolated document or PDF pipeline in under five minutes using @runform/sdk or curl.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+
+Runform exposes three interfaces over the same execution engine:
+
+| Interface | Endpoint / Package |
+| :--- | :--- |
+| **REST API v1** | `https://api.runform.dev/v1` |
+| **Stateless Remote MCP** | `https://mcp.runform.dev/mcp` |
+| **TypeScript / JS SDK** | `npm install @runform/sdk` |
+
+<Aside type="note" title="Private Beta Access">
+  Need an API key? Request early access at [runform.dev/#early-access](https://runform.dev/#early-access). Beta endpoints and your scoped API key are delivered directly with your onboarding invite.
+</Aside>
+
+## 1. Set your API key
+
+Store your key as an environment variable rather than hardcoding it in source control:
+
+```bash
+export RUNFORM_API_KEY="runform_live_EXAMPLE"
+```
+
+## 2. Run your first pipeline
+
+Choose the TypeScript SDK (zero runtime dependencies; works on Node 20+, Cloudflare Workers, Vercel Edge, Deno, and Bun) or plain `curl`.
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+    Install the SDK:
+
+    ```bash
+    npm install @runform/sdk
+    ```
+
+    Upload a local PDF or Office file and run [`doc.prep`](/guides/recipes/#docprep) to produce structured Markdown and vision-calibrated WebP page renders:
+
+    ```ts title="quickstart.ts"
+    import { readFile } from 'node:fs/promises';
+    import { Runform } from '@runform/sdk';
+
+    const runform = new Runform({
+      apiKey: process.env.RUNFORM_API_KEY!,
+    });
+
+    // 1. Check remaining quota and concurrency
+    const usage = await runform.usage();
+    console.log(usage.plan_tier, usage.remaining_monthly_vcpu_sec);
+
+    // 2. Render offline HTML to PDF inside a single-use microVM
+    const pdfJob = await runform.renderPdf(
+      '<h1>Hello from Runform</h1><p>Single-use, hardware-isolated PDF.</p>',
+      { paper_format: 'Letter', print_background: true },
+      { idempotencyKey: 'hello-pdf-1' },
+    );
+    console.log(pdfJob.status, pdfJob.billing, pdfJob.outputs?.pdf);
+
+    // 3. Upload a local file and extract Markdown + WebP page images
+    const bytes = await readFile('./proposal.pdf');
+    const uploaded = await runform.uploads.upload(bytes, {
+      filename: 'proposal.pdf',
+      contentType: 'application/pdf',
+    });
+
+    const docJob = await runform.prepDocument(
+      { uploadId: uploaded.uploadId },
+      { image_format: 'webp', vision_preset: 'balanced_1024px', max_pages: 20 },
+      { idempotencyKey: 'proposal-prep-1' },
+    );
+    console.log(docJob.status, docJob.billing, docJob.outputs);
+    ```
+  </TabItem>
+  <TabItem label="curl (REST v1)">
+    Mint a short-lived presigned upload URL, `PUT` your local file, and submit `doc.prep` with `wait: 30` (sync-or-poll) and an `Idempotency-Key`:
+
+    ```bash
+    FILE="proposal.pdf"
+    SIZE=$(wc -c < "$FILE" | tr -d ' ')
+
+    # 1. Mint a 15-minute presigned PUT URL (uploaded object stays available for 2 hours)
+    UPL=$(curl -fsS -X POST https://api.runform.dev/v1/uploads/presign \
+      -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+      -H "Content-Type: application/json" \
+      -d "{\"filename\":\"${FILE}\",\"content_type\":\"application/pdf\",\"content_length\":${SIZE}}")
+
+    UPLOAD_ID=$(echo "$UPL" | jq -r '.upload_id')
+    PUT_URL=$(echo "$UPL" | jq -r '.put_url')
+
+    # 2. Upload directly to temporary storage
+    curl -fsS -X PUT "$PUT_URL" \
+      -H "Content-Type: application/pdf" \
+      -H "Content-Length: ${SIZE}" \
+      --data-binary "@${FILE}"
+
+    # 3. Run doc.prep synchronously up to 30 seconds
+    curl -fsS -X POST https://api.runform.dev/v1/jobs \
+      -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: doc-prep-example-1" \
+      -d "{
+        \"wait\": 30,
+        \"inputs\": { \"doc\": { \"upload_id\": \"${UPLOAD_ID}\" } },
+        \"recipe\": {
+          \"name\": \"doc.prep\",
+          \"params\": {
+            \"image_format\": \"webp\",
+            \"vision_preset\": \"balanced_1024px\",
+            \"max_pages\": 20
+          }
+        }
+      }" | jq '{id, status, billing, outputs}'
+    ```
+  </TabItem>
+</Tabs>
+
+## 3. Validate unfamiliar pipelines for free
+
+Before submitting a custom multi-step pipeline, call `POST /v1/validate`. Validation is free, verifies key permissions and step flags, and returns the exact resolved tier, timeout, and maximum reserved cost without touching your quota:
+
+```bash
+curl -fsS -X POST https://api.runform.dev/v1/validate \
+  -H "Authorization: Bearer ${RUNFORM_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "inputs": { "doc": { "upload_id": "upl_EXAMPLE" } },
+    "recipe": { "name": "doc.prep", "params": { "max_pages": 20 } }
+  }' | jq '{valid, resolved_tier, resolved_timeout_sec, max_hold_vcpu_sec, warnings}'
+```
+
+## Next Steps
+
+- Learn the isolation, storage, and sync-or-poll guarantees in [Core Concepts](/getting-started/concepts/).
+- Mint a scoped `runform_agent_` key and connect your agent host in [Remote MCP Server](/guides/mcp/).
+- Stream outputs directly to your own S3, R2, or GCS bucket in [BYO Storage & Webhooks](/guides/storage-and-webhooks/).

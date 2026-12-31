@@ -1,0 +1,70 @@
+---
+title: Runform Documentation
+description: Composable heavy-binary pipelines (FFmpeg, LibreOffice, Poppler, Chromium) and stateless Remote MCP inside single-use, hardware-isolated microVMs.
+template: splash
+hero:
+  title: "Run what your runtime can’t."
+  tagline: One typed REST API, multi-step pipeline runner, and stateless MCP server for FFmpeg, LibreOffice, Poppler, and Chromium—executed inside single-use, hardware-isolated microVMs with no direct internet access.
+  actions:
+    - text: Quickstart
+      link: /getting-started/quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: Operations Catalog
+      link: /reference/operations/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Core Guarantees
+
+<CardGrid>
+  <Card title="Hardware-Isolated microVMs" icon="approve-check-circle">
+    Every job runs inside a single-use, hardware-isolated microVM with no direct internet access, and is destroyed when your job ends.
+  </Card>
+  <Card title="Composable Native Pipelines" icon="seti:pipeline">
+    Chain FFmpeg, LibreOffice, Poppler, cwebp, and Headless Chromium inside one pipeline—no intermediate round-trips between disconnected APIs.
+  </Card>
+  <Card title="Zero-Storage Pass-Through" icon="document">
+    Stream outputs straight to your own S3, R2, or GCS bucket via presigned PUT or scoped prefixes. We don’t store your document text in our database.
+  </Card>
+  <Card title="Day-0 Remote MCP & Spend Caps" icon="rocket">
+    Connect agents directly to `POST https://mcp.runform.dev/mcp` using fail-closed scoped keys with hard hourly, daily, and monthly `vCPU-sec` caps.
+  </Card>
+</CardGrid>
+
+## Jump In
+
+<CardGrid>
+  <LinkCard
+    title="5-Minute Quickstart"
+    description="Install @runform/sdk or use curl to upload a file and run doc.prep with idempotency."
+    href="/getting-started/quickstart/"
+  />
+  <LinkCard
+    title="Composite Prep Recipes"
+    description="Turn Office docs, PDFs, audio, and video into structured Markdown, WebP pages, keyframes, and audio chunks."
+    href="/guides/recipes/"
+  />
+  <LinkCard
+    title="Remote MCP Server"
+    description="Wire Claude Code, Cursor, Antigravity, or custom agent loops to all 8 Runform MCP tools."
+    href="/guides/mcp/"
+  />
+  <LinkCard
+    title="End-to-End Examples"
+    description="Runnable multi-step workflows covering uploads, recipes, custom DAGs, MCP, and BYO storage."
+    href="/examples/"
+  />
+  <LinkCard
+    title="REST API & OpenAPI 3.1"
+    description="Explore every v1 endpoint, header, and response contract, or download /openapi.yaml."
+    href="/reference/rest-api/"
+  />
+  <LinkCard
+    title="Self-Healing Error Codes"
+    description="Machine-actionable constraints and remediation fields built for resilient backends and autonomous agents."
+    href="/reference/errors/"
+  />
+</CardGrid>

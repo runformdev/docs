@@ -1,0 +1,158 @@
+---
+title: TypeScript SDK (@runform/sdk)
+description: Zero-dependency TypeScript and JavaScript client for Node 20+, Cloudflare Workers, Vercel Edge, Deno, and Bun.
+---
+
+[`@runform/sdk`](https://www.npmjs.com/package/@runform/sdk) has **zero runtime dependencies** and runs on standard Fetch and Web Crypto APIs across Node 20+, Cloudflare Workers, Vercel Edge, Deno, and Bun.
+
+## Installation
+
+```bash
+npm install @runform/sdk
+```
+
+## Initialize the Client
+
+```ts
+import { Runform } from '@runform/sdk';
+
+const runform = new Runform({
+  apiKey: process.env.RUNFORM_API_KEY!,
+  // Optional: override baseUrl if directed by your onboarding invite
+  // baseUrl: 'https://api.runform.dev',
+});
+```
+
+## Common Workflows
+
+### Upload Local Files
+
+`runform.uploads.upload` mints a presigned PUT URL, uploads bytes directly to temporary storage, and returns `uploadId`:
+
+```ts
+import { readFile } from 'node:fs/promises';
+
+const bytes = await readFile('./contract.docx');
+const uploaded = await runform.uploads.upload(bytes, {
+  filename: 'contract.docx',
+  contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+});
+```
+
+### Document & Media Prep Helpers
+
+```ts
+// Office / PDF / ZIP -> structured Markdown + vision-calibrated page images
+const docJob = await runform.prepDocument(
+  { uploadId: uploaded.uploadId },
+  { max_pages: 20, image_format: 'webp', vision_preset: 'balanced_1024px' },
+  { idempotencyKey: 'contract-prep-v1' },
+);
+
+// Audio prep -> normalized, silence-split chunks (mode: 'audio' | 'video')
+const audioJob = await runform.prepMedia(
+  { uploadId: 'upl_EXAMPLE' },
+  { mode: 'audio', format: 'opus', max_chunk_mb: 24, emit_timestamps_json: true },
+  { idempotencyKey: 'podcast-prep-v1' },
+);
+
+// Video prep -> scene-change keyframes + optional normalized audio track
+const videoJob = await runform.prepMedia(
+  { uploadId: 'upl_EXAMPLE' },
+  { mode: 'video', max_frames: 24, format: 'webp', include_audio: true, audio_format: 'opus' },
+  { idempotencyKey: 'clip-prep-v1' },
+);
+
+// Offline HTML -> paginated PDF
+const pdfJob = await runform.renderPdf(
+  '<h1>Monthly Report</h1><p>Generated cleanly.</p>',
+  { paper_format: 'A4', print_background: true },
+  { idempotencyKey: 'report-pdf-v1' },
+);
+```
+
+### Custom DAGs, Dry-Run Validation & Sync-or-Poll (`jobs.run`)
+
+```ts
+const request = {
+  inputs: { clip: { upload_id: 'upl_EXAMPLE' } },
+  recipe: {
+    name: 'video.prep' as const,
+    params: { scene_threshold: 0.35, include_audio: true, audio_format: 'opus' },
+  },
+  output_defaults: { type: 'ephemeral' as const, ttl_sec: 3600 },
+};
+
+// Free dry-run check before reserving quota
+const check = await runform.validate(request);
+if (!check.valid) {
+  throw new Error(check.errors?.[0]?.remediation ?? 'Invalid pipeline');
+}
+
+// Submits with wait (default 30s) and automatically polls until terminal status
+const job = await runform.jobs.run(request, {
+  wait: 25,
+  idempotencyKey: 'clip-dag-v1',
+});
+```
+
+### Stream Live Step Events (SSE)
+
+```ts
+const submitted = await runform.jobs.submit(
+  { ...request, wait: 0 },
+  { idempotencyKey: 'clip-stream-v1' },
+);
+
+for await (const evt of runform.jobs.events(submitted.id)) {
+  console.log(evt.event, evt.data);
+}
+```
+
+### Check Quota & Permissions
+
+```ts
+const usage = await runform.usage();
+console.log({
+  plan: usage.plan_tier,
+  remainingMonthly: usage.remaining_monthly_vcpu_sec,
+  activeJobs: usage.active_jobs,
+  maxConcurrency: usage.max_concurrency,
+});
+```
+
+### Structured Self-Healing Errors
+
+```ts
+import { isRunformError } from '@runform/sdk';
+
+try {
+  await runform.jobs.run(request, { idempotencyKey: 'clip-dag-v1' });
+} catch (err) {
+  if (isRunformError(err)) {
+    console.error(err.code, err.field, err.constraints, err.remediation);
+  }
+}
+```
+
+### Verify Signed Webhooks
+
+```ts
+import { constructWebhookEvent, WebhookSignatureError } from '@runform/sdk';
+
+const rawBody = await request.text();
+const signature = request.headers.get('X-Runform-Signature') ?? '';
+
+try {
+  const event = await constructWebhookEvent(
+    rawBody,
+    signature,
+    process.env.RUNFORM_WEBHOOK_SECRET!,
+  );
+  console.log(event.event, event.job.id);
+} catch (err) {
+  if (err instanceof WebhookSignatureError) {
+    // Reject invalid or expired (>5 min) signature
+  }
+}
+```

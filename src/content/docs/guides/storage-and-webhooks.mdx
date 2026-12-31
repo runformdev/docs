@@ -1,0 +1,216 @@
+---
+title: BYO Storage & Webhooks
+description: Stream outputs directly into your S3, Cloudflare R2, or GCS buckets with zero-storage pass-through, and verify HMAC-SHA256 webhooks.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Runform is designed for **zero-storage pass-through**: your files stream directly into your own object storage, and **we don’t store your document text in our database**.
+
+## Output Destinations
+
+Every named output in `outputs.<name>.destination` uses one of five destination types:
+
+| Destination `type` | Cardinality | Retention & Storage Model | Best For |
+| :--- | :--- | :--- | :--- |
+| **`presigned_put`** | Single artifact — or multi-artifact with `pack: "zip"` or `"tar"` | **Zero-storage (BYO)** | Serverless apps writing directly to your bucket with zero stored credentials |
+| **`presigned_put_batch`** | Bounded multi-artifact (`urls: [...]`, max `100` URLs) | **Zero-storage (BYO)** | Fixed-count fan-out (e.g., 10 page thumbnails) without registering a connection |
+| **`s3_prefix`** | Arbitrary multi-artifact (up to `500` files/job) | **Zero-storage (BYO)** | Dynamic multi-file outputs (`doc.prep`, `pdf.rasterize`, `audio.prep`) directly into your S3, R2, or GCS bucket |
+| **`ephemeral`** | Single or multi-artifact | **Short-lived ephemeral storage (max 1 hour)** | Quick inspection, agent runs, and MCP workflows returning signed download URLs |
+| **`inline`** | Small UTF-8 text or JSON (`max_bytes` ≤ `524,288`) | **Short-lived ephemeral storage (1h default; never stored in our database)** | Returning extracted Markdown or JSON directly in the job response |
+
+<Aside type="note">
+  For `inline` outputs, content is hydrated on read while within `ttl_sec` (default `3600s`, max `3600s`). After expiry, `GET /v1/jobs/{job_id}` returns structural metadata with `"expired": true`. You can also set `purge_on_read: true` on synchronous `wait` calls without webhooks. If an output exceeds `max_bytes`, Runform automatically overflows it to a signed `ephemeral` download URL instead of failing the job.
+</Aside>
+
+## Registering a BYO Storage Connection (`s3_prefix`)
+
+With `s3_prefix`, Runform writes individual artifacts to `<connection.allowed_prefix>/<prefix>/<filename>` in your own S3, Cloudflare R2, or GCS bucket.
+
+Create a connection using a `runform_live_` key (`POST /v1/connections`):
+
+```bash
+curl -sS -X POST https://api.runform.dev/v1/connections \
+  -H "Authorization: Bearer $RUNFORM_LIVE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "prod-r2-outputs",
+    "provider": "r2",
+    "bucket": "my-app-artifacts",
+    "region": "auto",
+    "endpoint_url": "https://storage.example.com",
+    "allowed_prefix": "runform-outputs/",
+    "access_key_id": "AKIA_EXAMPLE",
+    "secret_access_key": "SECRET_EXAMPLE"
+  }'
+```
+
+Then reference the returned `conn_EXAMPLE` ID in any job output:
+
+```json
+{
+  "outputs": {
+    "pages": {
+      "from": "$steps.pages.outputs",
+      "destination": {
+        "type": "s3_prefix",
+        "connection_id": "conn_EXAMPLE",
+        "prefix": "proposals/42/pages/"
+      }
+    }
+  }
+}
+```
+
+- **Scoped agent access:** By default, `runform_agent_` keys have `allowed_storage_prefixes: []`. To grant an agent write access to a specific subpath, pass `allowed_storage_prefixes: [{ "connection_id": "conn_EXAMPLE", "prefix": "proposals/" }]` when creating the key.
+- **Credential isolation:** Connection credentials are stored encrypted, omitted from `GET /v1/connections`, and never exposed inside the job microVM.
+- **Revocation:** Delete a connection at any time with `DELETE /v1/connections/{conn_id}`.
+
+## Presigned Uploads (Local Files Without BYO Storage)
+
+When uploading local files (or using an agent key with `allow_external_egress: false`), call `POST /v1/uploads/presign`:
+
+1. Request an upload URL (`filename`, optional `content_type`, optional `max_bytes`, optional `content_length`).
+2. `PUT` your raw file bytes to the returned `put_url` within the **15-minute** upload window.
+3. Pass the returned `upload_id` (`upl_EXAMPLE`) in `inputs.<name>.upload_id`.
+
+Staged uploads expire automatically after **2 hours** (automatically extended while attached to an active job) and are scoped to the creating key for `runform_agent_` tokens.
+
+## Signed Webhooks
+
+For asynchronous jobs, attach a `webhook` block to `POST /v1/jobs`:
+
+```json
+{
+  "webhook": {
+    "url": "https://app.example.com/api/webhooks/runform"
+  }
+}
+```
+
+### Delivery Guarantees
+
+- **Events:** `job.succeeded`, `job.failed`, `job.timed_out`, `job.cancelled`.
+- **HTTPS only:** Webhook URLs must be public HTTPS endpoints on port `443` (no redirects).
+- **Retries:** Non-`2xx` responses and timeouts are retried automatically with exponential backoff across multiple attempts within the default 1-hour artifact window.
+- **Privacy:** Raw webhook URLs are stored encrypted until delivery reaches a terminal state; delivery logs returned by `GET /v1/webhooks/deliveries` store redacted URLs with query parameters removed.
+- **Payload shape:** Each delivery sends a JSON envelope `{ "id", "event", "created_at", "job" }`.
+
+### Verifying `X-Runform-Signature`
+
+Every webhook request includes three headers:
+
+- `X-Runform-Delivery-Id` — Unique delivery identifier
+- `X-Runform-Event` — Event name (e.g. `job.succeeded`)
+- `X-Runform-Signature` — `t=<unix_seconds>,v1=<hex_hmac_sha256>`
+
+The signature is computed as `HMAC-SHA256(webhook_secret, "<t>.<raw_request_body>")`. Reject timestamps older than **5 minutes** to prevent replay attacks, and always compare signatures in constant time.
+
+<Tabs>
+  <TabItem label="@runform/sdk">
+```ts title="webhook-handler.ts"
+import { constructWebhookEvent, WebhookSignatureError } from '@runform/sdk';
+
+export async function handleRunformWebhook(request: Request, secret: string) {
+  const rawBody = await request.text();
+  const signature = request.headers.get('X-Runform-Signature') ?? '';
+
+  try {
+    const event = await constructWebhookEvent(rawBody, signature, secret);
+    return { ok: true, event: event.event, jobId: event.job.id };
+  } catch (err) {
+    if (err instanceof WebhookSignatureError) {
+      return { ok: false, status: 401 };
+    }
+    throw err;
+  }
+}
+```
+  </TabItem>
+  <TabItem label="TypeScript (Web Crypto / Workers)">
+```ts title="verify-webhook.ts"
+export async function verifyRunformWebhook(
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+  maxAgeSec = 300,
+): Promise<boolean> {
+  const parts = Object.fromEntries(
+    signatureHeader.split(',').map((kv) => kv.split('=') as [string, string]),
+  );
+  const timestamp = Number(parts.t);
+  const receivedHex = parts.v1;
+  if (!timestamp || !receivedHex) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - timestamp) > maxAgeSec) {
+    return false;
+  }
+
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    encoder.encode(`${timestamp}.${rawBody}`),
+  );
+  const expectedHex = [...new Uint8Array(mac)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+
+  if (expectedHex.length !== receivedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expectedHex.length; i++) {
+    diff |= expectedHex.charCodeAt(i) ^ receivedHex.charCodeAt(i);
+  }
+  return diff === 0;
+}
+```
+  </TabItem>
+  <TabItem label="Node.js (node:crypto)">
+```ts title="verify-webhook-node.ts"
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export function verifyRunformWebhook(
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+  maxAgeSec = 300,
+): boolean {
+  const parts = Object.fromEntries(
+    signatureHeader.split(',').map((kv) => kv.split('=') as [string, string]),
+  );
+  const timestamp = Number(parts.t);
+  const receivedHex = parts.v1;
+  if (!timestamp || !receivedHex) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - timestamp) > maxAgeSec) {
+    return false;
+  }
+
+  const expected = createHmac('sha256', secret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest();
+  const received = Buffer.from(receivedHex, 'hex');
+  return expected.length === received.length && timingSafeEqual(expected, received);
+}
+```
+  </TabItem>
+</Tabs>
+
+### Rotating Secrets & Inspecting Deliveries
+
+Both endpoints require a `runform_live_` key:
+
+```bash
+# Generate or rotate your org's whsec_* signing secret (shown once)
+curl -sS -X POST https://api.runform.dev/v1/webhooks/secret/rotate \
+  -H "Authorization: Bearer $RUNFORM_LIVE_KEY"
+
+# Inspect recent webhook delivery attempts
+curl -sS "https://api.runform.dev/v1/webhooks/deliveries?limit=25" \
+  -H "Authorization: Bearer $RUNFORM_LIVE_KEY"
+```

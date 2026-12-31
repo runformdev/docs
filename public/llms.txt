@@ -1,0 +1,37 @@
+# Runform
+
+> Run what your runtime can't. Composable heavy-binary pipelines (FFmpeg, LibreOffice, Poppler, Chromium) and stateless Remote MCP inside single-use, hardware-isolated microVMs with slot-second billing and zero-storage pass-through.
+
+## Endpoints
+- Documentation: https://docs.runform.dev
+- REST API v1: https://api.runform.dev/v1
+- Remote MCP (Stateless Streamable HTTP, 2026-07-28 + 2025-11-25): https://mcp.runform.dev/mcp
+- Dry-Run Validation (Free): POST https://api.runform.dev/v1/validate
+- Submit Pipeline / Recipe: POST https://api.runform.dev/v1/jobs (supports wait=0..30s sync-or-poll)
+- Presigned Ephemeral Upload: POST https://api.runform.dev/v1/uploads/presign
+- Operations Catalog: GET https://api.runform.dev/v1/ops
+- Recipes Catalog: GET https://api.runform.dev/v1/recipes
+- Budget & Quota Check: GET https://api.runform.dev/v1/usage
+- OpenAPI 3.1 Spec: https://docs.runform.dev/openapi.yaml
+- Full Reference: https://docs.runform.dev/llms-full.txt
+- TypeScript / JS SDK: https://www.npmjs.com/package/@runform/sdk (`npm install @runform/sdk`)
+
+## Documentation Map
+- [Quickstart](https://docs.runform.dev/getting-started/quickstart/): Run your first pipeline in under two minutes
+- [Core Concepts](https://docs.runform.dev/getting-started/concepts/): Single-use microVMs, DAGs, recipes, and zero-storage pass-through
+- [Billing & Limits](https://docs.runform.dev/getting-started/billing-and-limits/): Slot-second billing, plans, cost reservations, and timeout formulas
+- [Composite Recipes](https://docs.runform.dev/guides/recipes/): `doc.prep`, `audio.prep`, and `video.prep`
+- [Multi-Step Pipelines](https://docs.runform.dev/guides/pipelines/): Composable DAGs with `$inputs.*` and `$steps.*` references
+- [TypeScript SDK](https://docs.runform.dev/guides/sdk/): `@runform/sdk` client, SSE streaming, uploads, and errors
+- [Remote MCP Server](https://docs.runform.dev/guides/mcp/): Stateless Streamable HTTP MCP and all 8 tools
+- [Keys & Security](https://docs.runform.dev/guides/keys-and-security/): `runform_live_` vs `runform_agent_`, spend caps, and isolation
+- [BYO Storage & Webhooks](https://docs.runform.dev/guides/storage-and-webhooks/): `presigned_put`, `s3_prefix`, and HMAC-SHA256 webhook verification
+- [Operations Catalog](https://docs.runform.dev/reference/operations/): All 18 v1 operations and typed parameters
+- [REST API v1](https://docs.runform.dev/reference/rest-api/): Endpoints, idempotency, and OpenAPI 3.1
+- [Error Codes](https://docs.runform.dev/reference/errors/): Self-healing error envelope and canonical error codes
+
+## Auth & Safety
+- Bearer token prefixes: `runform_live_*` (backends), `runform_agent_*` (fail-closed, spend-capped, egress-off by default), `runform_oauth_*` (planned interactive MCP OAuth).
+- Billing unit: allocated slot-seconds (`tier vCPUs * execution wall seconds`, `0.1 vCPU-sec` precision). We reserve the maximum cost up front and refund what you don't use.
+- Platform faults (`INFRA_*`) settle at `0.00 vCPU-sec` billed with a 100% refund.
+- Always call `POST /v1/validate` (or MCP `validate_pipeline`) before submitting unfamiliar pipelines — validation is free and returns exact cost reservations and remediation hints.

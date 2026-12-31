@@ -1,0 +1,104 @@
+---
+title: Multi-Step Pipelines
+description: Compose custom directed acyclic graphs (DAGs) across LibreOffice, Poppler, FFmpeg, and Headless Chromium inside one microVM.
+---
+
+When a composite recipe isn’t enough, submit an explicit `steps[]` DAG to `POST /v1/jobs`. All steps execute sequentially or in fan-out inside the same single-use microVM so intermediate files never leave the sandbox.
+
+## Reference Syntax
+
+- **`$inputs.<name>`** — References an entry in `inputs`.
+- **`$steps.<id>.output`** — References the single artifact produced by step `<id>`.
+- **`$steps.<id>.outputs`** — References the artifact list produced by a multi-output step (such as `pdf.rasterize`, `pdf.split`, `archive.extract`, `video.keyframes`, or `audio.silence_split`).
+- **`inputs: [...]`** — Used by multi-input operations such as `pdf.merge`.
+
+## Example: Convert, Rasterize, and Extract in One Job
+
+```json
+{
+  "region": "us-east",
+  "tier": "auto",
+  "timeout_sec": 60,
+  "wait": 20,
+  "inputs": {
+    "source_doc": {
+      "upload_id": "upl_EXAMPLE",
+      "filename": "proposal.docx"
+    }
+  },
+  "steps": [
+    {
+      "id": "pdf",
+      "op": "doc.to_pdf",
+      "input": "$inputs.source_doc"
+    },
+    {
+      "id": "pages",
+      "op": "pdf.rasterize",
+      "input": "$steps.pdf.output",
+      "params": { "pages": "1-5", "format": "webp", "dpi": 150 }
+    },
+    {
+      "id": "md",
+      "op": "pdf.extract_text",
+      "input": "$steps.pdf.output",
+      "params": { "format": "markdown" }
+    }
+  ],
+  "outputs": {
+    "document_pdf": {
+      "from": "$steps.pdf.output",
+      "destination": { "type": "ephemeral", "ttl_sec": 3600 }
+    },
+    "page_images": {
+      "from": "$steps.pages.outputs",
+      "destination": { "type": "s3_prefix", "connection_id": "conn_EXAMPLE", "prefix": "docs/proposal-42/pages/" }
+    },
+    "markdown": {
+      "from": "$steps.md.output",
+      "destination": { "type": "inline", "max_bytes": 131072, "ttl_sec": 3600 }
+    }
+  }
+}
+```
+
+## Headless Chromium (`browser.render_pdf` & `browser.screenshot`)
+
+Both browser operations support two input modes:
+
+1. **Offline HTML input (works with `allow_external_egress: false`):** Pass HTML via `inputs.<name>.inline_text` or `upload_id` and reference `input: "$inputs.page"`. External network requests are blocked by default unless you set `"allow_external_assets": true` with an egress-enabled key.
+2. **Public HTTPS URL:** Omit `inputs` and pass `"url": "https://example.com/report"` inside `params` (requires `allow_external_egress: true`; private and internal network addresses are always blocked).
+
+```json
+{
+  "wait": 20,
+  "inputs": {
+    "invoice": {
+      "inline_text": "<!doctype html><html><body><h1>Invoice #1042</h1><p>Total: $29.00</p></body></html>",
+      "filename": "invoice.html"
+    }
+  },
+  "steps": [
+    {
+      "id": "pdf",
+      "op": "browser.render_pdf",
+      "input": "$inputs.invoice",
+      "params": {
+        "paper_format": "Letter",
+        "print_background": true,
+        "margins": { "top": "0.5in", "right": "0.5in", "bottom": "0.5in", "left": "0.5in" }
+      }
+    }
+  ],
+  "outputs": {
+    "pdf": {
+      "from": "$steps.pdf.output",
+      "destination": { "type": "ephemeral", "ttl_sec": 3600 }
+    }
+  }
+}
+```
+
+## Free Dry-Run Validation
+
+Always validate newly composed DAGs with `POST /v1/validate` (or `runform.validate(...)` in `@runform/sdk`). Validation checks cycles (`INVALID_DAG_CYCLE`), unknown operations or step references, parameter ranges, key allowlists, storage prefixes, and budget headroom without reserving compute.

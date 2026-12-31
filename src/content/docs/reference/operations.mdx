@@ -1,0 +1,92 @@
+---
+title: Operations Catalog
+description: Complete reference of all 18 Runform v1 operations across inspection, documents, composite prep, media, and headless browser rendering.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Runform provides **18 typed operations** backed by FFmpeg, LibreOffice, Poppler, and Headless Chromium. You can also query the live machine-readable catalog at `GET https://api.runform.dev/v1/ops`.
+
+## Inspection & Archives
+
+| Operation | Engine | Default Tier | Multi-Output | Key Parameters |
+| :--- | :--- | :--- | :--- | :--- |
+| **`file.inspect`** | FFprobe + PDF info + magic bytes | `standard` (`15s` default) | No | *(none)* — returns MIME type, byte size, duration, codecs, resolution, and page count |
+| **`archive.extract`** | Safe streaming unpacker | `standard` | Yes | `max_files` (`≤ 500`), `max_uncompressed_mb` (`≤ 2048`), `include_glob`, `flatten` — enforces archive safety ratio, file count, byte caps, and path-traversal rejection |
+
+## Documents
+
+| Operation | Engine | Default Tier | Multi-Output | Key Parameters |
+| :--- | :--- | :--- | :--- | :--- |
+| **`doc.to_pdf`** | LibreOffice headless *(preserves source page orientation)* | `standard` | No | `page_range` (e.g. `"1-3"`, `"1,3,5"`), `pdf_version` (`1.4` \| `1.5` \| `1.6` \| `1.7` \| `pdfa-1b` \| `pdfa-2b` \| `pdfa-3b`) |
+| **`pdf.extract_text`** | Poppler (`text` or structured `markdown`) | `standard` | No | `pages` (e.g. `"1-5"`, `"1,3,5"`), `format` (`text` \| `markdown`), `preserve_layout` |
+| **`pdf.rasterize`** | Poppler + WebP encoder | `standard` | Yes | `pages` (e.g. `"1-10"`, `"1,3,5"`), `format` (`png` \| `jpeg` \| `webp`), `dpi` (`72–300`), `quality` (`1–100`), `max_dimension_px` |
+| **`pdf.merge`** | Poppler | `standard` | No *(multi-input)* | *(none — pass multiple refs via `step.inputs[]`)* |
+| **`pdf.split`** | Poppler | `standard` | Yes | `ranges` (array of page ranges, e.g. `["1-3", "4-10"]`) |
+
+## Composite Multimodal Prep
+
+These three operations can be invoked either as top-level `recipe` entries or as steps inside a custom `steps[]` DAG. See [Composite Recipes](/guides/recipes/) for detailed examples and timeout formulas.
+
+| Operation | Pipeline | Default Tier | Multi-Output | Key Parameters |
+| :--- | :--- | :--- | :--- | :--- |
+| **`doc.prep`** | `archive.extract` → conditional `doc.to_pdf` → `pdf.extract_text` + `pdf.rasterize` | `standard` | Yes | `max_files` (`≤ 100`, default `25`), `max_pages` (`≤ 100`, default `20`), `render_pages`, `image_format` (`png` \| `jpeg` \| `webp`), `vision_preset`, `extract_format` (`markdown` \| `text`), `unpack_archives` |
+| **`audio.prep`** | `audio.extract` → `audio.normalize` → `audio.silence_split` | `standard` | Yes | `max_chunk_mb` (default `24`), `format` (`opus` \| `mp3`), `target_lufs` (default `-16`), `emit_timestamps_json`, `source_duration_sec` |
+| **`video.prep`** | `video.keyframes` + optional `audio.prep` *(skips audio gracefully if silent)* | `standard` | Yes | `scene_threshold` (`0.01–1.0`), `max_frames` (`≤ 120`), `format` (`jpeg` \| `webp`), `max_width_px`, `include_audio`, `audio_format` (`opus` \| `mp3`), `emit_timestamps_json`, `source_duration_sec` |
+
+## Media (Video & Audio)
+
+| Operation | Engine | Default Tier | Multi-Output | Key Parameters |
+| :--- | :--- | :--- | :--- | :--- |
+| **`video.transcode`** | FFmpeg *(defaults `webm` to `vp9` + `opus`)* | **`heavy`** | No | `container` (`mp4` \| `webm` \| `mkv`), `video_codec` (`h264` \| `h265` \| `vp9`), `audio_codec` (`aac` \| `opus`), `resolution` (`original` \| `360p` \| `480p` \| `720p` \| `1080p` \| `2160p`), `crf` (`15–40`), `faststart`, `source_duration_sec`, `advanced` |
+| **`video.clip`** | FFmpeg | `standard` | No | `start_sec`, `duration_sec` or `end_sec`, `reencode` (`boolean`) |
+| **`video.keyframes`** | FFmpeg | `standard` | Yes | `scene_threshold` (`0.01–1.0`), `max_frames` (`≤ 120`), `format` (`jpeg` \| `webp`), `max_width_px`, `emit_timestamps_json` |
+| **`audio.extract`** | FFmpeg | `standard` | No | `format` (`mp3` \| `opus` \| `wav` \| `m4a`), `sample_rate_hz` (`8000–192000`), `channels` (`1` \| `2`), `bitrate_kbps` (`16–512`) |
+| **`audio.normalize`** | FFmpeg *(preserves source sample rate)* | `standard` | No | `target_lufs` (default `-16`), `true_peak_db` (default `-1.5`), `sample_rate_hz` (optional) |
+| **`audio.silence_split`** | FFmpeg | `standard` | Yes | `max_chunk_mb` (default `24`), `max_chunk_sec`, `min_silence_ms`, `silence_db`, `format` (`opus` \| `mp3`), `emit_timestamps_json` |
+
+### Allowlisted `video.transcode` Advanced Options
+
+`video.transcode` accepts a strictly typed `advanced` object without shell interpolation or arbitrary flags:
+
+- **Top-level fields:** `preset`, `pixel_format`, `fps`, `video_bitrate_kbps`, `audio_bitrate_kbps`
+- **Typed `filters[]` (max 16 filters):** `scale`, `crop`, `pad`, `rotate`, `fps`, `deinterlace`
+
+```json
+{
+  "id": "encode",
+  "op": "video.transcode",
+  "input": "$inputs.clip",
+  "params": {
+    "container": "mp4",
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "resolution": "1080p",
+    "crf": 23,
+    "faststart": true,
+    "source_duration_sec": 95
+  },
+  "advanced": {
+    "preset": "medium",
+    "pixel_format": "yuv420p",
+    "fps": 30,
+    "filters": [
+      { "type": "deinterlace" },
+      { "type": "scale", "width": 1920, "height": 1080 }
+    ]
+  }
+}
+```
+
+## Headless Browser
+
+Both browser operations run **offline by default** when rendering uploaded or inline HTML. Passing a `url` parameter or setting `allow_external_assets: true` requires a key with `allow_external_egress: true`.
+
+| Operation | Engine | Default Tier | Multi-Output | Key Parameters |
+| :--- | :--- | :--- | :--- | :--- |
+| **`browser.render_pdf`** | Headless Chromium | `standard` | No | `input` (HTML) **or** `url`, `paper_format` (`A4` \| `Letter` \| `Legal` \| `Tabloid` \| `A3` \| `A5`), `landscape`, `margins`, `print_background`, `scale`, `prefer_css_page_size`, `wait_until` (`load` \| `domcontentloaded` \| `networkidle`), `wait_ms`, `allow_external_assets` |
+| **`browser.screenshot`** | Headless Chromium | `standard` | No | `input` (HTML) **or** `url`, `viewport` (`{ width, height, device_scale_factor }`), `full_page`, `format` (`png` \| `jpeg` \| `webp`), `quality` (`1–100`), `wait_until` (`load` \| `domcontentloaded` \| `networkidle`), `wait_ms`, `allow_external_assets` |
+
+<Aside type="note">
+  For URL-driven `browser.render_pdf` or `browser.screenshot` jobs that fetch a public HTTPS page directly, the top-level `inputs` object may be omitted.
+</Aside>

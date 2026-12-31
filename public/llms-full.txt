@@ -1,0 +1,86 @@
+# Runform — Full Technical Reference
+
+> Run what your runtime can't. Composable heavy-binary pipelines (FFmpeg, LibreOffice, Poppler, Chromium) and stateless Remote MCP inside single-use, hardware-isolated microVMs with slot-second billing and zero-storage pass-through.
+
+## Endpoints
+- Documentation: https://docs.runform.dev
+- REST API v1: https://api.runform.dev/v1
+- Remote MCP (Stateless Streamable HTTP, 2026-07-28 + 2025-11-25): https://mcp.runform.dev/mcp
+- Dry-Run Validation (Free): POST https://api.runform.dev/v1/validate
+- Submit Pipeline / Recipe: POST https://api.runform.dev/v1/jobs (wait=0..30s)
+- Presigned Ephemeral Upload: POST https://api.runform.dev/v1/uploads/presign
+- Operations Catalog: GET https://api.runform.dev/v1/ops
+- Recipes Catalog: GET https://api.runform.dev/v1/recipes
+- Budget & Quota Check: GET https://api.runform.dev/v1/usage
+- OpenAPI 3.1 Spec: https://docs.runform.dev/openapi.yaml
+- SDK: `npm install @runform/sdk`
+
+## Execution Guarantees
+- Every job runs inside a single-use, hardware-isolated microVM with no direct internet access and is destroyed when your job ends.
+- Zero-storage pass-through: stream artifacts directly to your S3, Cloudflare R2, or GCS buckets (`presigned_put`, `presigned_put_batch`, `s3_prefix`). We don't store your document text in our database.
+- Execution regions: `us-east` is available today; `eu-central` is planned.
+
+## Billing, Plans & Compute Tiers
+- Unit: `vCPU-sec = tier vCPUs * execution wall seconds` (`0.1 vCPU-sec` precision).
+- Cost reservation: We reserve the maximum cost (`tier_vcpus * timeout_sec`) up front and refund what you don't use.
+- Platform faults (`INFRA_*`) settle at `0.00 vCPU-sec` with 100% refund.
+- Plans:
+  - Hobby: $0/mo, 2,000 vCPU-s/mo (hard cap), concurrency 2
+  - Builder: $29/mo, 60,000 vCPU-s/mo ($0.00048/vCPU-s included, $0.00060/vCPU-s overage), concurrency 10
+  - Scale: $99/mo, 300,000 vCPU-s/mo ($0.00033/vCPU-s included, $0.00045/vCPU-s overage), concurrency 25, priority lane + reserved capacity
+- Compute tiers:
+  - `standard`: 2 vCPU / 2 GiB RAM, default 60s (120 vCPU-s reserved), max 300s (600 vCPU-s), max uploaded input 500 MB (`file.inspect` defaults to 15s / 30 vCPU-s)
+  - `heavy`: 4 vCPU / 8 GiB RAM, default 120s (480 vCPU-s reserved), max 900s (3,600 vCPU-s), max uploaded input 2 GB (`tier: "auto"` selects `heavy` for `video.transcode`)
+
+## Key Prefixes & Security
+- `runform_live_*`: Application backends. Org-wide job/upload access, `allow_external_egress: true` by default, `max_job_timeout_sec: 900`, manages keys, storage connections, and webhooks. Strict privilege attenuation when creating child keys.
+- `runform_agent_*`: Autonomous agents and headless MCP loops. Fail-closed: requires explicit spend caps (API default `daily_cap_vcpu_sec: 1000`) and non-empty `allowed_ops`. Defaults to `max_job_timeout_sec: 300`, `allow_external_egress: false`, `allowed_storage_prefixes: []`. Isolated to its own jobs and uploads (`404` on other keys' resources).
+- `runform_oauth_*`: Planned interactive OAuth 2.1 MCP keys with user-selected spend caps and engine groups.
+
+## Composite Recipes
+- `doc.prep` (tier=standard, default_timeout=`max(20, 20 + 2 * max_pages)`): Unpack archives, convert Office docs to PDF, extract deterministic structured Markdown, and render vision-calibrated page images.
+- `audio.prep` (tier=standard, default_timeout=`max(60, 30 + ceil(0.05 * source_duration_sec))`): Extract audio, normalize loudness (-16 LUFS), and split cleanly on silence boundaries into <25 MB chunks.
+- `video.prep` (tier=standard, default_timeout=`max(90, 30 + ceil(0.08 * source_duration_sec))`): Extract scene-change keyframes (optional `timestamps.json`) and optional normalized silence-split audio track.
+
+## Operations Catalog (18 v1 Operations)
+- `file.inspect` [inspect, tier=standard]: Fast metadata probe returning MIME type, byte size, duration, codecs, resolution, and page count. Params: none (default timeout 15s).
+- `archive.extract` [inspect, tier=standard, multi_output]: Safely unpack zip/tar archives with archive-safety ratio, file count, byte caps, and path-traversal rejection. Params: `max_files` (<=500), `max_uncompressed_mb` (<=2048), `include_glob`, `flatten`.
+- `doc.to_pdf` [documents, tier=standard]: Convert DOCX, XLSX, PPTX, ODT, RTF, or HTML files to PDF (preserving source page orientation) via LibreOffice. Params: `page_range`, `pdf_version` (`1.4`|`1.5`|`1.6`|`1.7`|`pdfa-1b`|`pdfa-2b`|`pdfa-3b`).
+- `pdf.extract_text` [documents, tier=standard]: Extract plain text or deterministic structured Markdown (headings, paragraphs, pipe tables) from PDFs via Poppler. Params: `pages`, `format` (`text`|`markdown`), `preserve_layout`.
+- `pdf.rasterize` [documents, tier=standard, multi_output]: Render PDF pages to PNG, JPEG, or WebP images. Params: `pages`, `format` (`png`|`jpeg`|`webp`), `dpi` (72-300), `quality` (1-100), `max_dimension_px`.
+- `pdf.merge` [documents, tier=standard, multi_input]: Concatenate multiple PDF files into a single PDF (`step.inputs[]`).
+- `pdf.split` [documents, tier=standard, multi_output]: Split a PDF into individual pages or specified page ranges. Params: `ranges` (e.g. `["1-3", "4-10"]`).
+- `doc.prep` [composite_prep, tier=standard, multi_output]: Turn Office docs, PDFs, or ZIP archives into structured Markdown and vision-calibrated page images. Params: `max_files` (<=100, default 25), `max_pages` (<=100, default 20), `render_pages`, `image_format` (`png`|`jpeg`|`webp`), `vision_preset`, `extract_format` (`markdown`|`text`), `unpack_archives`.
+- `audio.prep` [composite_prep, tier=standard, multi_output]: Extract speech audio, normalize loudness, and split on silence boundaries into <25 MB chunks. Params: `max_chunk_mb` (default 24), `format` (`opus`|`mp3`), `target_lufs` (-16), `emit_timestamps_json`, `source_duration_sec`.
+- `video.prep` [composite_prep, tier=standard, multi_output]: Extract scene-change keyframes and optional normalized silence-split audio track. Params: `scene_threshold` (0.01-1.0), `max_frames` (<=120), `format` (`jpeg`|`webp`), `max_width_px`, `include_audio`, `audio_format` (`opus`|`mp3`), `emit_timestamps_json`, `source_duration_sec`.
+- `video.transcode` [media, tier=heavy]: Transcode video/audio via FFmpeg with typed codec presets and allowlisted non-shell `advanced` options (`preset`, `pixel_format`, `fps`, `video_bitrate_kbps`, `audio_bitrate_kbps`, typed `filters[]`: `scale`, `crop`, `pad`, `rotate`, `fps`, `deinterlace`). Params: `container` (`mp4`|`webm`|`mkv`), `video_codec` (`h264`|`h265`|`vp9`), `audio_codec` (`aac`|`opus`), `resolution` (`original`|`360p`|`480p`|`720p`|`1080p`|`2160p`), `crf` (15-40), `faststart`, `source_duration_sec`, `advanced`. Default timeout when `source_duration_sec` is provided: `max(120, 60 + ceil(1.5 * source_duration_sec))`.
+- `video.clip` [media, tier=standard]: Trim a video segment by start/duration or end timestamp. Params: `start_sec`, `duration_sec`, `end_sec`, `reencode`.
+- `video.keyframes` [media, tier=standard, multi_output]: Extract scene-change deduplicated keyframes. Params: `scene_threshold` (0.01-1.0), `max_frames` (<=120), `format` (`jpeg`|`webp`), `max_width_px`, `emit_timestamps_json`.
+- `audio.extract` [media, tier=standard]: Strip and transcode audio stream. Params: `format` (`mp3`|`opus`|`wav`|`m4a`), `sample_rate_hz` (8000-192000), `channels` (1|2), `bitrate_kbps` (16-512).
+- `audio.normalize` [media, tier=standard]: Normalize audio loudness to target LUFS and true peak dB (preserving source sample rate). Params: `target_lufs` (default -16), `true_peak_db` (default -1.5), `sample_rate_hz`.
+- `audio.silence_split` [media, tier=standard, multi_output]: Split audio cleanly on silence boundaries into bounded chunks. Params: `max_chunk_mb` (default 24), `max_chunk_sec`, `min_silence_ms`, `silence_db`, `format` (`opus`|`mp3`), `emit_timestamps_json`.
+- `browser.render_pdf` [browser, tier=standard]: Render inline/uploaded HTML or a public URL to paginated PDF via Headless Chromium (offline by default; `url` or `allow_external_assets: true` requires `allow_external_egress: true`). Params: `url`, `paper_format` (`A4`|`Letter`|`Legal`|`Tabloid`|`A3`|`A5`), `landscape`, `margins`, `print_background`, `scale`, `prefer_css_page_size`, `wait_until` (`load`|`domcontentloaded`|`networkidle`), `wait_ms`, `allow_external_assets`.
+- `browser.screenshot` [browser, tier=standard]: Capture full-page or viewport PNG/JPEG/WebP screenshot of HTML or a public URL via Headless Chromium. Params: `url`, `viewport` (`{width,height,device_scale_factor}`), `full_page`, `format` (`png`|`jpeg`|`webp`), `quality` (1-100), `wait_until`, `wait_ms`, `allow_external_assets`.
+
+## Output Destinations
+- `presigned_put`: Single artifact (or multi-artifact with `pack: "zip" | "tar"`) streamed directly to a presigned PUT URL.
+- `presigned_put_batch`: Bounded multi-artifact stream to up to 100 presigned PUT URLs.
+- `s3_prefix`: Arbitrary multi-artifact stream (up to 500 files/job) to a registered BYO S3/R2/GCS connection (`conn_*`).
+- `ephemeral`: Short-lived signed download URLs (max 1 hour TTL).
+- `inline`: Small UTF-8 text/JSON (`max_bytes <= 524288`, default 1 hour TTL, overflows cleanly to `ephemeral` if larger). Never stored in our database.
+
+## Remote MCP Tools (`POST https://mcp.runform.dev/mcp`)
+- `get_budget`: Inspect remaining hourly/daily/monthly caps, concurrency, and permissions.
+- `create_upload_url`: Mint a short-lived presigned PUT URL for uploading a local file.
+- `validate_pipeline`: Dry-run validate a DAG or recipe and estimate its cost reservation (free).
+- `inspect_artifact`: Fast metadata probe (default 15s / 30 vCPU-s).
+- `prep_document`: Wrapper over `doc.prep` returning Markdown and page image URLs.
+- `prep_media`: Wrapper over `audio.prep` / `video.prep` returning chunks or keyframes with timestamps.
+- `run_pipeline`: Execute any composable DAG (default `wait: 25`s).
+- `get_job`: Poll or retrieve a job by `job_id` or `idempotency_key`.
+
+## Webhooks
+- Events: `job.succeeded`, `job.failed`, `job.timed_out`, `job.cancelled`.
+- Delivery: Public HTTPS port-443 endpoints only, retried with exponential backoff within the default 1-hour artifact window.
+- Verification: `X-Runform-Signature: t=<unix>,v1=<hex(HMAC-SHA256(secret, "<t>.<raw_body>"))>` with 5-minute replay window.
+- Management (`runform_live_` only): `POST /v1/webhooks/secret/rotate`, `GET /v1/webhooks/deliveries`.
