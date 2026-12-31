@@ -55,6 +55,7 @@ Every non-`2xx` Runform response returns a structured, machine-actionable JSON e
 | `DISALLOWED_ADVANCED_FLAG` | `400` | No | An unsupported field or filter type was passed in `advanced`. |
 | `TIMEOUT_EXCEEDS_KEY_LIMIT` | `400` | No | Explicit or duration-derived timeout exceeds `key.max_job_timeout_sec` or tier maximum. |
 | `SOURCE_DURATION_EXCEEDS_TIER_LIMIT` | `400` | No | Media duration exceeds the tier’s timeout capacity; split with `video.clip` or adjust parameters. |
+| `REGION_UNAVAILABLE` | `400` | No | Requested `region` is not currently enabled. |
 | `IDEMPOTENCY_KEY_CONFLICT` | `409` | No | Same `Idempotency-Key` was reused within 24 hours with a different canonical request payload. |
 
 ### Authentication & Permissions (`401` / `403` / `404`)
@@ -63,6 +64,7 @@ Every non-`2xx` Runform response returns a structured, machine-actionable JSON e
 | :--- | :--- | :--- | :--- |
 | `INVALID_API_KEY` | `401` | No | Missing, malformed, or unrecognized bearer token. |
 | `KEY_REVOKED` | `401` | No | The API key has been revoked. |
+| `KEY_MANAGEMENT_NOT_ALLOWED` | `403` | No | Organization administration endpoints (or minting child keys from a spend- or concurrency-capped key) require an unrestricted, uncapped `runform_live_` key. |
 | `OP_NOT_ALLOWED_FOR_KEY` | `403` | No | Operation is outside the key’s `allowed_ops` allowlist. |
 | `EXTERNAL_EGRESS_DISABLED_FOR_KEY` | `403` | No | Request requires outbound network access (`inputs.*.url`, `presigned_put*`, `webhook.url`, or browser URL fetch), but `allow_external_egress` is `false`. |
 | `STORAGE_PREFIX_NOT_ALLOWED_FOR_KEY` | `403` | No | Target `(connection_id, prefix)` is not in the key’s `allowed_storage_prefixes`. |
@@ -86,12 +88,14 @@ All `429` budget responses include `constraints` with `remaining_vcpu_sec`, `max
 | :--- | :--- | :--- | :--- |
 | `INPUT_TOO_LARGE` | `413` | No | Input exceeds tier size limit (`500 MB` on `standard`, `2 GB` on `heavy`) or `5 MB` inline limit. |
 | `OUTPUT_TOO_LARGE` | `413` | No | Output artifact exceeds supported upload size limits. |
-| `SSRF_TARGET_BLOCKED` | `422` | No | *"We can't fetch from this address. Use a public HTTPS URL, or upload the file instead."* |
+| `SSRF_TARGET_BLOCKED` | `422` | No | Target URL is disallowed (applies to input fetches, browser URLs, presigned upload targets, webhook URLs, and storage connection endpoints). Use a public HTTPS URL or upload via `/v1/uploads/presign`. |
 | `INPUT_FETCH_FAILED` | `422` | Yes | Upstream input URL returned an HTTP error or could not be fetched. |
 | `INPUT_FETCH_TIMEOUT` | `422` | Yes | Fetching the input URL timed out. |
 | `OUTPUT_UPLOAD_FAILED` | `422` | Yes | Uploading artifacts to your `presigned_put` or `s3_prefix` target failed (check URL expiry or bucket permissions). |
+| `OUTPUT_UPLOAD_TIMEOUT` | `422` | Yes | Uploading artifacts to your destination timed out, or output streaming stalled. |
 | `OUTPUT_UPLOAD_COUNT_MISMATCH` | `422` | No | Step produced more artifacts than URLs provided to `presigned_put_batch`. Use `pack: "zip"` or `s3_prefix`. |
 | `OUTPUT_COUNT_LIMIT_EXCEEDED` | `422` | No | Job produced more than the `500` output-file limit per job. |
+| `OUTPUT_MANIFEST_LIMIT_EXCEEDED` | `422` | No | Job produced output metadata exceeding the platform manifest limit. |
 | `ARCHIVE_ZIP_BOMB_DETECTED` | `422` | No | Archive exceeded expansion ratio, file count, or uncompressed byte safety caps. |
 | `CORRUPT_INPUT_MEDIA` | `422` | No | Input document or media file is truncated, encrypted, or unreadable. |
 | `UNSUPPORTED_MEDIA_FORMAT` | `422` | No | Input format or codec is not supported by the selected operation. |
@@ -105,7 +109,10 @@ All `429` budget responses include `constraints` with `remaining_vcpu_sec`, `max
 | Code | HTTP | Billed? | Retryable | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
 | `JOB_TIMED_OUT` | `504` | **Yes** (elapsed time) | With higher timeout | Job exceeded `timeout_sec`. Increase `timeout_sec`, pass `source_duration_sec`, or switch to `tier: "heavy"`. |
+| `JOB_OUT_OF_MEMORY` | `500` *(job `failed`)* | **Yes** (elapsed time) | With `heavy` tier | Job exceeded its tier memory limit (`2 GiB` on `standard`, `8 GiB` on `heavy`) and was terminated. Switch to `tier: "heavy"` or reduce input dimensions. |
+| `SANDBOX_EXECUTION_ERROR` | `500` *(job `failed`)* | **Yes** (elapsed time) | No | Job sandbox terminated abnormally before returning a valid execution result. Verify inputs and parameters, or switch to `tier: "heavy"`. |
 | `INFRA_WORKER_LOST` | `503` | **No (`0.00`)** | Yes | *"We lost the machine running this job. You weren't charged, and it's safe to retry."* |
+| `INFRA_PROXY_UNAVAILABLE` | `503` | **No (`0.00`)** | Yes | Platform egress or storage relay was temporarily unavailable during execution. Automatically retried; settles unbilled if retries are exhausted. |
 | `INFRA_DISPATCH_EXHAUSTED` | `503` | **No (`0.00`)** | Yes | Job could not be scheduled after dispatch retries. Safe to retry. |
 | `INFRA_QUEUE_TIMEOUT` | `503` | **No (`0.00`)** | Yes | Job timed out waiting for execution capacity. Safe to retry. |
 | `INFRA_STORAGE_UNAVAILABLE` | `503` | **No (`0.00`)** | Yes | Ephemeral object storage was temporarily unreachable. Safe to retry. |

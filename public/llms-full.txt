@@ -66,12 +66,12 @@
 - `presigned_put`: Single artifact (or multi-artifact with `pack: "zip" | "tar"`) streamed directly to a presigned PUT URL.
 - `presigned_put_batch`: Bounded multi-artifact stream to up to 100 presigned PUT URLs.
 - `s3_prefix`: Arbitrary multi-artifact stream (up to 500 files/job) to a registered BYO S3/R2/GCS connection (`conn_*`).
-- `ephemeral`: Short-lived signed download URLs (max 1 hour TTL).
+- `ephemeral`: Short-lived signed download URLs (`ttl_sec`: `60`–`3600`s, default 1 hour).
 - `inline`: Small UTF-8 text/JSON (`max_bytes <= 524288`, default 1 hour TTL, overflows cleanly to `ephemeral` if larger). Never stored in our database.
 
 ## Remote MCP Tools (`POST https://mcp.runform.dev/mcp`)
 - `get_budget`: Inspect remaining hourly/daily/monthly caps, concurrency, and permissions.
-- `create_upload_url`: Mint a short-lived presigned PUT URL for uploading a local file.
+- `create_upload_url`: Mint a short-lived presigned PUT URL for uploading a local file (supports optional signed `content_length`).
 - `validate_pipeline`: Dry-run validate a DAG or recipe and estimate its cost reservation (free).
 - `inspect_artifact`: Fast metadata probe (default 15s / 30 vCPU-s).
 - `prep_document`: Wrapper over `doc.prep` returning Markdown and page image URLs.

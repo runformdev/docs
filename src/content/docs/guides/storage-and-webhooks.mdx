@@ -20,7 +20,7 @@ Every named output in `outputs.<name>.destination` uses one of five destination 
 | **`inline`** | Small UTF-8 text or JSON (`max_bytes` ≤ `524,288`) | **Short-lived ephemeral storage (1h default; never stored in our database)** | Returning extracted Markdown or JSON directly in the job response |
 
 <Aside type="note">
-  For `inline` outputs, content is hydrated on read while within `ttl_sec` (default `3600s`, max `3600s`). After expiry, `GET /v1/jobs/{job_id}` returns structural metadata with `"expired": true`. You can also set `purge_on_read: true` on synchronous `wait` calls without webhooks. If an output exceeds `max_bytes`, Runform automatically overflows it to a signed `ephemeral` download URL instead of failing the job.
+  For `inline` outputs, content is hydrated on read while within `ttl_sec` (min `60s`, default `3600s`, max `3600s`). After expiry, `GET /v1/jobs/{job_id}` returns structural metadata with `"expired": true`. You can also set `purge_on_read: true` on synchronous `wait` calls without webhooks. If an output exceeds `max_bytes`, Runform automatically overflows it to a signed `ephemeral` download URL instead of failing the job.
 </Aside>
 
 ## Registering a BYO Storage Connection (`s3_prefix`)

@@ -398,7 +398,7 @@ paths:
     post:
       tags: [Connections]
       operationId: createConnection
-      summary: Register a BYO S3/R2/GCS storage connection (`runform_live_` only)
+      summary: Register a BYO S3/R2/GCS storage connection (unrestricted `runform_live_` only)
       requestBody:
         required: true
         content:
@@ -446,7 +446,7 @@ paths:
     delete:
       tags: [Connections]
       operationId: deleteConnection
-      summary: Revoke a storage connection (`runform_live_` only)
+      summary: Revoke a storage connection (unrestricted `runform_live_` only)
       parameters:
         - name: conn_id
           in: path
@@ -468,10 +468,11 @@ paths:
     post:
       tags: [Keys]
       operationId: createKey
-      summary: Create a scoped agent or live API key (`runform_live_` only)
+      summary: Create a scoped agent or live API key (uncapped `runform_live_` only)
       description: |
-        Enforces strict privilege attenuation: a restricted or capped `runform_live_` key cannot
-        mint a key with broader ops, external egress, higher caps, or broader storage prefixes.
+        Enforces strict privilege attenuation: spend- or concurrency-capped `runform_live_` keys
+        cannot mint additional keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`), and restricted `runform_live_`
+        keys cannot mint child keys with broader ops, external egress, or broader storage prefixes.
       requestBody:
         required: true
         content:
@@ -517,7 +518,7 @@ paths:
     delete:
       tags: [Keys]
       operationId: deleteKey
-      summary: Revoke an API key (`runform_live_` only)
+      summary: Revoke an API key (unrestricted `runform_live_` only)
       parameters:
         - name: key_id
           in: path
@@ -539,7 +540,7 @@ paths:
     post:
       tags: [Webhooks]
       operationId: rotateWebhookSecret
-      summary: Rotate org HMAC-SHA256 webhook signing secret (`runform_live_` only)
+      summary: Rotate org HMAC-SHA256 webhook signing secret (unrestricted `runform_live_` only)
       responses:
         "200":
           description: Newly generated `whsec_*` signing secret (shown once)
