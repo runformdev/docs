@@ -53,7 +53,7 @@ export async function indexVideoClip(
     : { type: 'ephemeral' as const, ttl_sec: 3600 };
 
   const job = await runform.prepMedia(
-    { url: presignedGetUrl, filename: `${videoId}.mp4`, sourceDurationSec },
+    { url: presignedGetUrl, filename: `${videoId}.mp4`, source_duration_sec: sourceDurationSec },
     {
       mode: 'video',
       scene_threshold: 0.35,
