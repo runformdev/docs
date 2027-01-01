@@ -17,7 +17,7 @@
 - TypeScript / JS SDK: https://www.npmjs.com/package/@runform/sdk (`npm install @runform/sdk`)
 
 ## Documentation Map
-- [Quickstart](https://docs.runform.dev/getting-started/quickstart/): Run your first pipeline in under two minutes
+- [Quickstart](https://docs.runform.dev/getting-started/quickstart/): Run your first pipeline in under five minutes
 - [Core Concepts](https://docs.runform.dev/getting-started/concepts/): Single-use microVMs, DAGs, recipes, and zero-storage pass-through
 - [Billing & Limits](https://docs.runform.dev/getting-started/billing-and-limits/): Slot-second billing, plans, cost reservations, and timeout formulas
 - [Composite Recipes](https://docs.runform.dev/guides/recipes/): `doc.prep`, `audio.prep`, and `video.prep`

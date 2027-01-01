@@ -81,6 +81,7 @@ All `429` budget responses include `constraints` with `remaining_vcpu_sec`, `max
 | `KEY_DAILY_CAP_EXCEEDED` | `429` | Yes | Cost reservation exceeds the key’s remaining daily cap. |
 | `KEY_MONTHLY_CAP_EXCEEDED` | `429` | Yes | Cost reservation exceeds the key’s remaining monthly cap. |
 | `ORG_QUOTA_EXCEEDED` | `429` | Yes | Organization monthly quota exhausted (with overage disabled). |
+| `ORG_OVERAGE_CAP_REACHED` | `429` | Yes | Cost reservation exceeds the organization’s configured monthly overage safety cap. Lower `timeout_sec`, raise your cap, or wait until `reset_at`. |
 | `CONCURRENCY_LIMIT_REACHED` | `429` | Yes | Active jobs reached the key or plan concurrency ceiling. Back off and retry. |
 
 ### Inputs, Outputs & Media Safety (`413` / `422`)

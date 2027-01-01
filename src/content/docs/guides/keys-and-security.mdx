@@ -39,7 +39,7 @@ curl -sS -X POST https://api.runform.dev/v1/keys \
   }'
 ```
 
-The plaintext token (`runform_agent_...`) is returned **once** in the `201 Created` response alongside the key summary (including `expires_at` when time-limited). Pass optional `expires_in_sec` between `60` seconds (1 minute) and `31536000` seconds (365 days) for short-lived CI or agent keys, or omit it for a non-expiring key. Expired keys immediately fail authentication with `401 INVALID_API_KEY` and are excluded from `GET /v1/keys`; you can also revoke any key early with `DELETE /v1/keys/{key_id}`.
+The plaintext token (`runform_agent_...`) is returned **once** in the `201 Created` response alongside the key summary (including a 4-character `token_hint` after the prefix for safe identification and `expires_at` when time-limited). Pass optional `expires_in_sec` between `60` seconds (1 minute) and `31536000` seconds (365 days) for short-lived CI or agent keys, or omit it for a non-expiring key. Expired or revoked keys immediately fail authentication with `401 INVALID_API_KEY`, terminate any open `GET /v1/jobs/{job_id}/events` SSE streams, and are excluded from `GET /v1/keys`; you can revoke any key early with `DELETE /v1/keys/{key_id}`.
 
 ## Guardrails & Privilege Attenuation
 

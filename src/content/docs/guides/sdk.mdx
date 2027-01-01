@@ -18,8 +18,10 @@ import { Runform } from '@runform/sdk';
 
 const runform = new Runform({
   apiKey: process.env.RUNFORM_API_KEY!,
-  // Optional: override baseUrl if directed by your onboarding invite
+  // Optional: override baseUrl (requires https://; plain http:// is permitted only for localhost / 127.0.0.1 / [::1])
   // baseUrl: 'https://api.runform.dev',
+  // Optional: per-request timeout in ms (applies across headers, body reads, and SSE streams; default 60000)
+  // timeoutMs: 60_000,
 });
 ```
 
@@ -152,7 +154,7 @@ try {
   console.log(event.event, event.job.id);
 } catch (err) {
   if (err instanceof WebhookSignatureError) {
-    // Reject invalid or expired (>5 min) signature
+    // Reject missing, invalid, expired (>5 min), or misconfigured-tolerance signature
   }
 }
 ```

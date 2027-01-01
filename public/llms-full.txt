@@ -26,8 +26,8 @@
 - Platform faults (`INFRA_*`) settle at `0.00 vCPU-sec` with 100% refund.
 - Plans:
   - Hobby: $0/mo, 2,000 vCPU-s/mo (hard cap), concurrency 2
-  - Builder: $29/mo, 60,000 vCPU-s/mo ($0.00048/vCPU-s included, $0.00060/vCPU-s overage), concurrency 10
-  - Scale: $99/mo, 300,000 vCPU-s/mo ($0.00033/vCPU-s included, $0.00045/vCPU-s overage), concurrency 25, priority lane + reserved capacity
+  - Builder: $29/mo, 60,000 vCPU-s/mo ($0.00048/vCPU-s included, $0.00060/vCPU-s overage; default $100/mo overage safety cap, configurable $0–$2,000), concurrency 10
+  - Scale: $99/mo, 300,000 vCPU-s/mo ($0.00033/vCPU-s included, $0.00045/vCPU-s overage; default $300/mo overage safety cap, configurable $0–$2,000), concurrency 25, priority lane + reserved capacity (exceeding cap returns `429 ORG_OVERAGE_CAP_REACHED`)
 - Compute tiers:
   - `standard`: 2 vCPU / 2 GiB RAM, default 60s (120 vCPU-s reserved), max 300s (600 vCPU-s), max uploaded input 500 MB (`file.inspect` defaults to 15s / 30 vCPU-s)
   - `heavy`: 4 vCPU / 8 GiB RAM, default 120s (480 vCPU-s reserved), max 900s (3,600 vCPU-s), max uploaded input 2 GB (`tier: "auto"` selects `heavy` for `video.transcode`)
@@ -35,7 +35,7 @@
 ## Key Prefixes & Security
 - `runform_live_*`: Application backends. Org-wide job/upload access, `allow_external_egress: true` by default, `max_job_timeout_sec: 900`, manages keys, storage connections, and webhooks. Strict privilege and lifetime attenuation when creating child keys (`403 KEY_MANAGEMENT_NOT_ALLOWED`, `403 KEY_EXPIRATION_NOT_ALLOWED`).
 - `runform_agent_*`: Autonomous agents and headless MCP loops. Fail-closed: requires explicit spend caps (API default `daily_cap_vcpu_sec: 1000`) and non-empty `allowed_ops`. Defaults to `max_job_timeout_sec: 300`, `allow_external_egress: false`, `allowed_storage_prefixes: []`. Isolated to its own jobs and uploads (`404` on other keys' resources).
-- Optional key TTLs: Pass `expires_in_sec` (`60` to `31536000` seconds / 365 days) on `POST /v1/keys` to issue time-limited keys (`expires_at` returned on `KeySummary`, `GET /v1/usage`, and MCP `get_budget`; expired keys return `401 INVALID_API_KEY` and are excluded from `GET /v1/keys`).
+- Optional key TTLs & hints: Pass `expires_in_sec` (`60` to `31536000` seconds / 365 days) on `POST /v1/keys` to issue time-limited keys (`expires_at` and 4-char `token_hint` returned on `KeySummary`, `GET /v1/usage`, and MCP `get_budget`; expired or revoked keys return `401 INVALID_API_KEY`, terminate open SSE streams, and are excluded from `GET /v1/keys`).
 - `runform_oauth_*`: Planned interactive OAuth 2.1 MCP keys with user-selected spend caps and engine groups.
 
 ## Composite Recipes
@@ -71,7 +71,7 @@
 - `inline`: Small UTF-8 text/JSON (`max_bytes <= 524288`, default 1 hour TTL, overflows cleanly to `ephemeral` if larger). Never stored in our database.
 
 ## Remote MCP Tools (`POST https://mcp.runform.dev/mcp`)
-- `get_budget`: Inspect remaining hourly/daily/monthly caps, concurrency, permissions, and optional `expires_at`.
+- `get_budget`: Inspect remaining hourly/daily/monthly caps, org quota and overage cap (`org_monthly_overage_cap_vcpu_sec`), concurrency, permissions, optional `token_hint`, and optional `expires_at`.
 - `create_upload_url`: Mint a short-lived presigned PUT URL for uploading a local file (supports optional signed `content_length`).
 - `validate_pipeline`: Dry-run validate a DAG or recipe and estimate its cost reservation (free).
 - `inspect_artifact`: Fast metadata probe (default 15s / 30 vCPU-s).
