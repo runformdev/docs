@@ -6,6 +6,12 @@
     {
       "pattern": "docs.runform.dev",
       "custom_domain": true
+    },
+    {
+      "pattern": "docs-preview.runform.dev",
+      "custom_domain": true,
+      "previews_enabled": true,
+      "enabled": false
     }
   ],
   "assets": {
