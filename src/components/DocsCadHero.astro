@@ -41,9 +41,10 @@
       pillBg: string;
       pillStroke: string;
       pillText: string;
-      tagBg: string;
       tagText: string;
       tagOrange: string;
+      leaderCol: string;
+      leaderOrange: string;
       steelSideTop: string;
       steelSideMid: string;
       steelSideBot: string;
@@ -76,9 +77,10 @@
       pillBg: '#080F1B',
       pillStroke: 'rgba(134, 239, 172, 0.46)',
       pillText: '#86EFAC',
-      tagBg: 'rgba(8, 15, 27, 0.88)',
-      tagText: '#94A3B8',
-      tagOrange: '#FF7A3D',
+      tagText: '#CBD5E1',
+      tagOrange: '#FF854D',
+      leaderCol: 'rgba(148, 163, 184, 0.48)',
+      leaderOrange: 'rgba(255, 117, 56, 0.72)',
       steelSideTop: '#1E2D45',
       steelSideMid: '#162236',
       steelSideBot: '#0B1322',
@@ -111,9 +113,10 @@
       pillBg: '#080F1B',
       pillStroke: 'rgba(8, 15, 27, 0.85)',
       pillText: '#86EFAC',
-      tagBg: 'rgba(251, 249, 242, 0.94)',
-      tagText: '#475569',
+      tagText: '#334155',
       tagOrange: '#C23B00',
+      leaderCol: 'rgba(8, 15, 27, 0.36)',
+      leaderOrange: 'rgba(194, 59, 0, 0.62)',
       steelSideTop: '#CBD5E1',
       steelSideMid: '#B5C2D1',
       steelSideBot: '#94A3B8',
@@ -158,7 +161,7 @@
       const vx = 0.00 * s, vy = 1.00 * s;
       const wx = 0.88 * s, wy = -0.34 * s;
       const cx = W * 0.44;
-      const cy = H * 0.50;
+      const cy = H * 0.465;
 
       const halfW = 48, halfH = 60, holeR = 30, thick = 14, spacing = 84;
       const plateDefs: PlateDef[] = [
@@ -497,7 +500,6 @@
         proj(-halfW - 24, 0, w1),
         proj(halfW * 0.45, -halfH - 20, w1 + 18),
         proj(halfW * 0.8, -halfH - 14, w3 + 20),
-        proj(halfW * 0.85, halfH + 20, w3 + 10),
       ];
       ctx.strokeStyle = palette.crossStroke;
       ctx.lineWidth = 1.05;
@@ -513,25 +515,33 @@
 
     function drawForegroundLabels() {
       if (!ctx) return;
-      const { W, H, proj, halfH, plateDefs, strands } = geom;
+      const { W, H, s, proj, halfW, halfH, plateDefs, strands } = geom;
       const pal = palette;
 
       ctx.save();
       ctx.font = `500 12px "Geist Mono Variable", ui-monospace, monospace`;
       ctx.textBaseline = 'middle';
 
-      ctx.textAlign = 'center';
+      // Option A — Bottom CAD elbow leader callouts + anchor dots (zero boxes, zero plate clipping)
+      ctx.textAlign = 'left';
       plateDefs.forEach((pd, i) => {
-        const p = proj(14, halfH + 22, pd.wFront);
-        const lbl = PLATE_LABELS[i];
-        const tw = ctx.measureText(lbl).width;
-        const py = Math.min(H - 28, p.y);
-        ctx.fillStyle = pal.tagBg;
+        const anchor = proj(halfW - 10, halfH + 3, pd.wFront + 5);
+        const dropY = Math.min(H - 38, anchor.y + Math.max(18, 26 * s));
+        const kneeX = anchor.x + Math.max(6, 8 * s);
+        ctx.strokeStyle = pd.isOrange ? pal.leaderOrange : pal.leaderCol;
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
-        ctx.roundRect(p.x - tw / 2 - 5, py - 9, tw + 10, 18, 3);
-        ctx.fill();
+        ctx.moveTo(anchor.x, anchor.y + 3);
+        ctx.lineTo(anchor.x, dropY);
+        ctx.lineTo(kneeX, dropY);
+        ctx.stroke();
+
         ctx.fillStyle = pd.isOrange ? pal.tagOrange : pal.tagText;
-        ctx.fillText(lbl, p.x, py + 0.5);
+        ctx.beginPath();
+        ctx.arc(anchor.x, anchor.y + 3, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillText(PLATE_LABELS[i], kneeX + 6, dropY + 0.5);
       });
 
       const branchIdx = [2, 7, 12];
