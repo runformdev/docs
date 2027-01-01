@@ -955,6 +955,9 @@ components:
         plan_tier: { type: string, enum: [hobby, builder, scale] }
         api_key_id: { type: string, example: key_EXAMPLE }
         key_prefix: { type: string }
+        token_hint:
+          type: string
+          description: First 4 characters of the random token body after key_prefix (omitted for keys created before hints were recorded).
         active_jobs: { type: integer }
         max_concurrency: { type: integer }
         org_active_jobs: { type: integer }
@@ -1047,6 +1050,9 @@ components:
         id: { type: string, example: key_EXAMPLE }
         name: { type: string }
         key_prefix: { type: string }
+        token_hint:
+          type: string
+          description: First 4 characters of the random token body after key_prefix (omitted for keys created before hints were recorded).
         allowed_ops:
           type: array
           items: { type: string }

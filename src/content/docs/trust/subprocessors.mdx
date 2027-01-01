@@ -5,15 +5,16 @@ description: Third-party infrastructure subprocessors powering Runform's API, Re
 
 import { Aside } from '@astrojs/starlight/components';
 
-Runform uses a minimal set of third-party infrastructure subprocessors to operate the Runform API, Stateless Remote MCP server, and isolated execution environment.
+Runform uses a minimal set of third-party infrastructure subprocessors to operate the Runform API, Stateless Remote MCP server, web console, and isolated execution environment.
 
 ## Active Infrastructure Subprocessors
 
 | Subprocessor | Purpose / Service Provided | Customer Data Processed | Processing Location |
 | :--- | :--- | :--- | :--- |
 | **Google Cloud Platform (Google LLC)** | Control-plane API/MCP hosting, managed database, isolated job execution, and operational logging | Account & API key metadata, job/billing metadata, encrypted BYO storage credentials, transient in-memory job execution inside single-use microVMs | United States (`us-east`) |
-| **Cloudflare, Inc.** | Short-lived ephemeral object storage for temporary uploads and `ephemeral`/`inline` outputs, authoritative DNS, and public web and documentation hosting | Transient customer upload and output bytes (only when using Runform temporary uploads or `ephemeral`/`inline` outputs; bypassed when using BYO `presigned_put` or `s3_prefix`), automatically purged after expiry with a 24-hour lifecycle fallback | North America / Cloudflare global edge (DNS & web/docs) |
+| **Cloudflare, Inc.** | Short-lived ephemeral object storage for temporary uploads and `ephemeral`/`inline` outputs, authoritative DNS, and public web, console (early access), and documentation hosting | Transient customer upload and output bytes (only when using Runform temporary uploads or `ephemeral`/`inline` outputs; bypassed when using BYO `presigned_put` or `s3_prefix`), automatically purged after expiry with a 24-hour lifecycle fallback | North America / Cloudflare global edge (DNS & web/console/docs) |
 | **Synadia Communications, Inc. (Synadia Cloud)** | Managed messaging layer between control plane and execution workers | Job identifiers, scheduling/cancellation signals, and signed settlement metadata only—**no customer file bytes, document text, or BYO storage credentials** | United States |
+| **WorkOS, Inc.** | Console authentication (early access), user sign-in, session management, and SSO/identity provider integration | Account email address, display name, authentication tokens, and identity provider identifiers only—**no job files, document text, or BYO storage credentials** | United States |
 
 ## Planned Subprocessors (Not Yet Active in Private Beta)
 
