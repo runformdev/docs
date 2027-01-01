@@ -33,7 +33,7 @@ All public resource identifiers are lowercase, URL-safe, prefixed ULIDs:
 | `POST /v1/jobs` | Submit a pipeline DAG or recipe. Supports `Idempotency-Key` header, `wait` (`0..30s`), `cancel_on_disconnect`, and `region` (`"us-east"` today; `"eu-central"` planned). | Any | Reserves `tier_vcpus × timeout_sec`; settles to actual elapsed slot-seconds |
 | `GET /v1/jobs` | List recent jobs (`?limit=1..100&status=...`) or look up a single job by 24-hour idempotency key (`?idempotency_key=...`). | Any *(agent keys: own jobs only)* | Free |
 | `GET /v1/jobs/{job_id}` | Fetch job status, step telemetry, outputs (including signed URLs and short-TTL inline content), and billing. | Any *(agent keys: own jobs only, else `404`)* | Free |
-| `GET /v1/jobs/{job_id}/events` | Stream live step transitions and terminal `event: job.completed` payload over Server-Sent Events (SSE). Open streams terminate immediately if the authenticating key is revoked. | Any *(agent keys: own jobs only, else `404`)* | Free |
+| `GET /v1/jobs/{job_id}/events` | Stream live step transitions and terminal `event: job.completed` payload over Server-Sent Events (SSE). Open streams are closed if the authenticating key is revoked or expires. | Any *(agent keys: own jobs only, else `404`)* | Free |
 | `POST /v1/jobs/{job_id}/cancel` | Cancel a queued or running job. Queued = 100% refund; running = settles elapsed slot-seconds only. | Any *(agent keys: own jobs only, else `404`)* | Refunds unused balance |
 
 ### Uploads & Usage

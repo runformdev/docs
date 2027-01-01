@@ -26,8 +26,8 @@
 - Platform faults (`INFRA_*`) settle at `0.00 vCPU-sec` with 100% refund.
 - Plans:
   - Hobby: $0/mo, 2,000 vCPU-s/mo (hard cap), concurrency 2
-  - Builder: $29/mo, 60,000 vCPU-s/mo ($0.00048/vCPU-s included, $0.00060/vCPU-s overage; default $100/mo overage safety cap, configurable $0–$2,000), concurrency 10
-  - Scale: $99/mo, 300,000 vCPU-s/mo ($0.00033/vCPU-s included, $0.00045/vCPU-s overage; default $300/mo overage safety cap, configurable $0–$2,000), concurrency 25, priority lane + reserved capacity (exceeding cap returns `429 ORG_OVERAGE_CAP_REACHED`)
+  - Builder: $29/mo, 60,000 vCPU-s/mo ($0.00048/vCPU-s included, $0.00060/vCPU-s overage; default $100/mo overage safety cap, configurable $0–$500), concurrency 10
+  - Scale: $99/mo, 300,000 vCPU-s/mo ($0.00033/vCPU-s included, $0.00045/vCPU-s overage; default $300/mo overage safety cap, configurable $0–$2,000), concurrency 25, priority lane + reserved capacity (exceeding a plan's overage cap returns `429 ORG_OVERAGE_CAP_REACHED`)
 - Compute tiers:
   - `standard`: 2 vCPU / 2 GiB RAM, default 60s (120 vCPU-s reserved), max 300s (600 vCPU-s), max uploaded input 500 MB (`file.inspect` defaults to 15s / 30 vCPU-s)
   - `heavy`: 4 vCPU / 8 GiB RAM, default 120s (480 vCPU-s reserved), max 900s (3,600 vCPU-s), max uploaded input 2 GB (`tier: "auto"` selects `heavy` for `video.transcode`)

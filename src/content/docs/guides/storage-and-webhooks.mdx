@@ -138,13 +138,15 @@ export async function verifyRunformWebhook(
   const parts = Object.fromEntries(
     signatureHeader.split(',').map((kv) => kv.split('=') as [string, string]),
   );
-  const timestamp = Number(parts.t);
-  const receivedHex = parts.v1 ?? '';
+  const rawTimestamp = parts.t ?? '';
+  const timestamp = Number(rawTimestamp);
+  const receivedHex = (parts.v1 ?? '').toLowerCase();
   if (
-    !Number.isFinite(timestamp) ||
+    !/^\d+$/.test(rawTimestamp) ||
+    !Number.isSafeInteger(timestamp) ||
     !Number.isFinite(maxAgeSec) ||
     maxAgeSec < 0 ||
-    !/^[0-9a-f]{64}$/i.test(receivedHex)
+    !/^[0-9a-f]{64}$/.test(receivedHex)
   ) {
     return false;
   }
@@ -191,10 +193,12 @@ export function verifyRunformWebhook(
   const parts = Object.fromEntries(
     signatureHeader.split(',').map((kv) => kv.split('=') as [string, string]),
   );
-  const timestamp = Number(parts.t);
+  const rawTimestamp = parts.t ?? '';
+  const timestamp = Number(rawTimestamp);
   const receivedHex = parts.v1 ?? '';
   if (
-    !Number.isFinite(timestamp) ||
+    !/^\d+$/.test(rawTimestamp) ||
+    !Number.isSafeInteger(timestamp) ||
     !Number.isFinite(maxAgeSec) ||
     maxAgeSec < 0 ||
     !/^[0-9a-f]{64}$/i.test(receivedHex)

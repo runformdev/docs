@@ -20,7 +20,7 @@ const runform = new Runform({
   apiKey: process.env.RUNFORM_API_KEY!,
   // Optional: override baseUrl (requires https://; plain http:// is permitted only for localhost / 127.0.0.1 / [::1])
   // baseUrl: 'https://api.runform.dev',
-  // Optional: per-request timeout in ms (applies across headers, body reads, and SSE streams; default 60000)
+  // Optional: per-request timeout in ms for standard requests (headers + body reads; default 60000; jobs.events() disables it unless passed per call)
   // timeoutMs: 60_000,
 });
 ```

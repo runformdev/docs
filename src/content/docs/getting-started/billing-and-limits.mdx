@@ -26,7 +26,7 @@ Usage is tracked at `0.1 vCPU-sec` precision with no per-GB transfer tax and no 
 Paid plans (**Builder** and **Scale**) enforce a configurable monthly overage ceiling (`org_monthly_overage_cap_vcpu_sec` in `GET /v1/usage` and MCP `get_budget`) so runaway workloads never produce surprise bills:
 
 - **Default safety caps:** **$100 / mo** on Builder and **$300 / mo** on Scale.
-- **Self-serve range:** Adjust anywhere from **$0** (hard-stop at your included monthly quota) up to **$2,000 / mo**.
+- **Self-serve range:** Adjust from **$0** (hard-stop at your included monthly quota) up to **$500 / mo** on Builder or **$2,000 / mo** on Scale.
 - **Enforcement:** Requests whose cost reservation would exceed your remaining monthly overage ceiling fail fast with **`429 ORG_OVERAGE_CAP_REACHED`** and return `constraints.max_affordable_timeout_sec` + `reset_at`.
 
 ## Cost Reservation & Platform Fault Guarantee
