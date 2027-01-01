@@ -30,14 +30,19 @@
     const PLATE_LABELS = ['01 INGEST', '02 MICROVM', '03 FAN-OUT'];
     const OUTPUTS = ['structured.md', 'pages/*.webp', 'manifest.json'];
 
+    type RGB = readonly [number, number, number];
+
     interface ThemePalette {
       bg: string;
+      isIvory: boolean;
       guideStroke: string;
       crossStroke: string;
-      strandBase: string;
-      strandGlow: string;
-      burstColor: string;
-      burstShadow: string;
+      rgbRaw: RGB;
+      rgbRawTip: RGB;
+      rgbHot: RGB;
+      rgbHotTip: RGB;
+      rgbOut: RGB;
+      rgbOutTip: RGB;
       pillBg: string;
       pillStroke: string;
       pillText: string;
@@ -68,12 +73,15 @@
 
     const DARK_PALETTE: ThemePalette = {
       bg: '#080F1B',
+      isIvory: false,
       guideStroke: 'rgba(148, 163, 184, 0.28)',
       crossStroke: 'rgba(226, 232, 240, 0.52)',
-      strandBase: 'rgba(134, 239, 172, 0.30)',
-      strandGlow: 'rgba(134, 239, 172, 0.88)',
-      burstColor: '#DCFCE7',
-      burstShadow: 'rgba(134, 239, 172, 0.65)',
+      rgbRaw: [148, 163, 184],
+      rgbRawTip: [226, 232, 240],
+      rgbHot: [255, 117, 56],
+      rgbHotTip: [255, 224, 198],
+      rgbOut: [134, 239, 172],
+      rgbOutTip: [236, 253, 245],
       pillBg: '#080F1B',
       pillStroke: 'rgba(134, 239, 172, 0.46)',
       pillText: '#86EFAC',
@@ -104,12 +112,15 @@
 
     const IVORY_PALETTE: ThemePalette = {
       bg: '#FBF9F2',
+      isIvory: true,
       guideStroke: 'rgba(8, 15, 27, 0.20)',
       crossStroke: 'rgba(8, 15, 27, 0.42)',
-      strandBase: 'rgba(194, 59, 0, 0.26)',
-      strandGlow: 'rgba(255, 77, 0, 0.84)',
-      burstColor: '#FF4D00',
-      burstShadow: 'rgba(255, 77, 0, 0.35)',
+      rgbRaw: [71, 85, 105],
+      rgbRawTip: [15, 23, 42],
+      rgbHot: [255, 77, 0],
+      rgbHotTip: [255, 130, 60],
+      rgbOut: [4, 120, 87],
+      rgbOutTip: [16, 185, 129],
       pillBg: '#080F1B',
       pillStroke: 'rgba(8, 15, 27, 0.85)',
       pillText: '#86EFAC',
@@ -388,95 +399,185 @@
       });
     }
 
+    function rgba(rgb: RGB, a: number): string {
+      return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a.toFixed(3)})`;
+    }
+
+    function lerpRgb(a: RGB, b: RGB, t: number): RGB {
+      const k = Math.max(0, Math.min(1, t));
+      return [
+        Math.round(a[0] + (b[0] - a[0]) * k),
+        Math.round(a[1] + (b[1] - a[1]) * k),
+        Math.round(a[2] + (b[2] - a[2]) * k),
+      ];
+    }
+
+    function spectralColorForW(w: number, pal: ThemePalette): { body: RGB; tip: RGB } {
+      if (w < -55) return { body: pal.rgbRaw, tip: pal.rgbRawTip };
+      if (w < 0) {
+        const t = (w + 55) / 55;
+        return { body: lerpRgb(pal.rgbRaw, pal.rgbHot, t), tip: lerpRgb(pal.rgbRawTip, pal.rgbHotTip, t) };
+      }
+      if (w < 75) {
+        const t = w / 75;
+        return { body: lerpRgb(pal.rgbHot, pal.rgbOut, t), tip: lerpRgb(pal.rgbHotTip, pal.rgbOutTip, t) };
+      }
+      return { body: pal.rgbOut, tip: pal.rgbOutTip };
+    }
+
+    function pointAtS(st: Strand, targetS: number): Point3 {
+      const pts = st.pts;
+      if (targetS <= 0) return pts[0];
+      if (targetS >= st.totalLen) return pts[pts.length - 1];
+      let lo = 0, hi = pts.length - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid].s < targetS) lo = mid; else hi = mid;
+      }
+      const a = pts[lo], b = pts[hi];
+      const frac = (targetS - a.s) / (b.s - a.s || 1);
+      return {
+        x: a.x + (b.x - a.x) * frac,
+        y: a.y + (b.y - a.y) * frac,
+        w: a.w + (b.w - a.w) * frac,
+        s: targetS,
+      };
+    }
+
+    function traceSubStrand(pts: Point3[], wMin: number, wMax: number, sStart: number, sEnd: number): boolean {
+      if (!ctx) return false;
+      let hasSeg = false;
+      let active = false;
+      for (let k = 1; k < pts.length; k++) {
+        const a = pts[k - 1], b = pts[k];
+        if (Math.max(a.w, b.w) < wMin || Math.min(a.w, b.w) > wMax || b.s < sStart || a.s > sEnd) {
+          active = false;
+          continue;
+        }
+        let t0 = 0, t1 = 1;
+        if (b.s !== a.s) {
+          if (a.s < sStart) t0 = Math.max(t0, (sStart - a.s) / (b.s - a.s));
+          if (b.s > sEnd) t1 = Math.min(t1, (sEnd - a.s) / (b.s - a.s));
+        }
+        if (b.w !== a.w) {
+          const twMin = (wMin - a.w) / (b.w - a.w);
+          const twMax = (wMax - a.w) / (b.w - a.w);
+          t0 = Math.max(t0, Math.min(twMin, twMax));
+          t1 = Math.min(t1, Math.max(twMin, twMax));
+        }
+        if (t1 <= t0) { active = false; continue; }
+        const x0 = a.x + (b.x - a.x) * t0, y0 = a.y + (b.y - a.y) * t0;
+        const x1 = a.x + (b.x - a.x) * t1, y1 = a.y + (b.y - a.y) * t1;
+        if (!active || t0 > 0.001) {
+          ctx.moveTo(x0, y0);
+          active = true;
+        }
+        ctx.lineTo(x1, y1);
+        hasSeg = true;
+        if (t1 < 0.999) active = false;
+      }
+      return hasSeg;
+    }
+
+    function drawTaperedPacket(
+      st: Strand,
+      wMin: number,
+      wMax: number,
+      sStart: number,
+      sEnd: number,
+      lineWidth: number,
+      peakAlpha: number,
+      blurPx: number,
+      pal: ThemePalette,
+    ) {
+      if (!ctx) return;
+      const cStart = Math.max(0, sStart), cEnd = Math.min(st.totalLen, sEnd);
+      if (cEnd <= cStart + 1) return;
+      ctx.beginPath();
+      if (!traceSubStrand(st.pts, wMin, wMax, cStart, cEnd)) return;
+      const tailPt = pointAtS(st, sStart);
+      const headPt = pointAtS(st, sEnd);
+      if (Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y) < 1) return;
+      const midPt = pointAtS(st, Math.max(0, Math.min(st.totalLen, (sStart + sEnd * 2) / 3)));
+      const sc = spectralColorForW(midPt.w, pal);
+      const grad = ctx.createLinearGradient(tailPt.x, tailPt.y, headPt.x, headPt.y);
+      grad.addColorStop(0.00, rgba(sc.body, 0));
+      grad.addColorStop(0.38, rgba(sc.body, peakAlpha * 0.28));
+      grad.addColorStop(0.78, rgba(sc.body, peakAlpha * 0.90));
+      grad.addColorStop(0.93, rgba(sc.tip, Math.min(1, peakAlpha)));
+      grad.addColorStop(1.00, rgba(sc.tip, 0));
+      ctx.save();
+      ctx.lineWidth = lineWidth;
+      ctx.strokeStyle = grad;
+      if (blurPx > 0) {
+        ctx.shadowColor = rgba(sc.body, pal.isIvory ? 0.30 : 0.60);
+        ctx.shadowBlur = blurPx;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function drawSignalSlice(wMin: number, wMax: number, timeSec: number) {
       if (!ctx) return;
-      const { strands, s } = geom;
+      const { strands, s, proj } = geom;
       const pal = palette;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(0.85, 1.05 * s);
-      ctx.strokeStyle = pal.strandBase;
+
+      // 1. Edge-faded spectral whisper conduits (Slate -> Orange in 02 MICROVM -> Mint/Emerald)
+      const baseAlpha = reducedMotion ? 0.28 : 0.11;
+      const pL = proj(0, 80, -340), pR = proj(0, -10, 360);
+      const baseGrad = ctx.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
+      baseGrad.addColorStop(0.00, rgba(pal.rgbRaw, 0));
+      baseGrad.addColorStop(0.22, rgba(pal.rgbRaw, baseAlpha * 1.1));
+      baseGrad.addColorStop(0.50, rgba(pal.rgbHot, baseAlpha * 1.3));
+      baseGrad.addColorStop(0.76, rgba(pal.rgbOut, baseAlpha * 1.15));
+      baseGrad.addColorStop(1.00, rgba(pal.rgbOut, 0));
+      ctx.lineWidth = Math.max(0.85, 0.95 * s);
+      ctx.strokeStyle = baseGrad;
       ctx.beginPath();
       for (let si = 0; si < strands.length; si++) {
-        const pts = strands[si].pts;
-        let drawing = false;
-        for (let k = 0; k < pts.length; k++) {
-          const pt = pts[k];
-          if (pt.w >= wMin && pt.w <= wMax) {
-            if (!drawing) {
-              if (k > 0 && pts[k - 1].w < wMin) {
-                const prev = pts[k - 1];
-                const frac = (wMin - prev.w) / (pt.w - prev.w);
-                ctx.moveTo(prev.x + (pt.x - prev.x) * frac, prev.y + (pt.y - prev.y) * frac);
-                ctx.lineTo(pt.x, pt.y);
-              } else ctx.moveTo(pt.x, pt.y);
-              drawing = true;
-            } else ctx.lineTo(pt.x, pt.y);
-          } else if (drawing) {
-            if (k > 0 && pt.w > wMax) {
-              const prev = pts[k - 1];
-              const frac = (wMax - prev.w) / (pt.w - prev.w);
-              ctx.lineTo(prev.x + (pt.x - prev.x) * frac, prev.y + (pt.y - prev.y) * frac);
-            }
-            drawing = false;
-          }
-        }
+        traceSubStrand(strands[si].pts, wMin, wMax, 0, strands[si].totalLen);
       }
       ctx.stroke();
 
-      if (!reducedMotion) {
-        ctx.save();
-        ctx.lineWidth = Math.max(1.05, 1.35 * s);
-        ctx.strokeStyle = pal.strandGlow;
+      if (reducedMotion) {
+        const lw = Math.max(1.3, 1.55 * s);
         for (let si = 0; si < strands.length; si++) {
-          const st = strands[si], pts = st.pts;
-          const p1 = ((timeSec * st.speed + st.phase) % 1.25) - 0.12;
-          const p2 = ((timeSec * st.speed + st.phase + 0.62) % 1.25) - 0.12;
-          for (const hp of [p1, p2]) {
-            const sStart = (hp - 0.22) * st.totalLen, sEnd = hp * st.totalLen;
-            if (sEnd <= 0 || sStart >= st.totalLen) continue;
-            ctx.beginPath();
-            let active = false;
-            for (let k = 0; k < pts.length; k++) {
-              const pt = pts[k];
-              if (pt.w >= wMin && pt.w <= wMax && pt.s >= sStart && pt.s <= sEnd) {
-                if (!active) { ctx.moveTo(pt.x, pt.y); active = true; }
-                else ctx.lineTo(pt.x, pt.y);
-              } else if (active) active = false;
-            }
-            ctx.stroke();
-          }
+          const st = strands[si];
+          const hp = 0.62 + (si % 3) * 0.08;
+          drawTaperedPacket(st, wMin, wMax, (hp - 0.28) * st.totalLen, hp * st.totalLen, lw, 0.85, 3 * s, pal);
         }
-        ctx.restore();
+        return;
+      }
 
-        if (bursts.length > 0) {
-          ctx.save();
-          ctx.shadowColor = pal.burstShadow;
-          ctx.shadowBlur = 8 * s;
-          ctx.lineWidth = Math.max(1.5, 2.0 * s);
-          ctx.strokeStyle = pal.burstColor;
-          for (const b of bursts) {
-            const prog = (timeSec - b.t0) / b.dur;
-            if (prog < 0 || prog > 1.28) continue;
-            for (let si = 0; si < strands.length; si++) {
-              const st = strands[si], pts = st.pts;
-              const stagger = Math.abs(st.f) * 0.05 + (si % 3) * 0.014;
-              const hp = prog * 1.24 - stagger;
-              const sEnd = hp * st.totalLen, sStart = (hp - 0.19) * st.totalLen;
-              if (sEnd <= 0 || sStart >= st.totalLen) continue;
-              ctx.beginPath();
-              let active = false;
-              for (let k = 0; k < pts.length; k++) {
-                const pt = pts[k];
-                if (pt.w >= wMin && pt.w <= wMax && pt.s >= sStart && pt.s <= sEnd) {
-                  if (!active) { ctx.moveTo(pt.x, pt.y); active = true; }
-                  else ctx.lineTo(pt.x, pt.y);
-                } else if (active) active = false;
-              }
-              ctx.stroke();
-            }
+      // 2. Continuous tapered spectral comets
+      const ambientLw = Math.max(1.25, 1.45 * s);
+      for (let si = 0; si < strands.length; si++) {
+        const st = strands[si];
+        for (const off of [0, 0.68]) {
+          const hp = ((timeSec * st.speed + st.phase + off) % 1.35) - 0.05;
+          const sEnd = hp * st.totalLen;
+          const sStart = (hp - 0.28) * st.totalLen;
+          if (sEnd <= 0 || sStart >= st.totalLen) continue;
+          drawTaperedPacket(st, wMin, wMax, sStart, sEnd, ambientLw, 0.92, 3 * s, pal);
+        }
+      }
+
+      // 3. Dispatched ephemeral workload burst waves
+      if (bursts.length > 0) {
+        const burstLw = Math.max(1.9, 2.35 * s);
+        for (const b of bursts) {
+          const prog = (timeSec - b.t0) / b.dur;
+          if (prog < 0 || prog > 1.35) continue;
+          for (let si = 0; si < strands.length; si++) {
+            const st = strands[si];
+            const stagger = Math.abs(st.f) * 0.05 + (si % 3) * 0.014;
+            const hp = prog * 1.28 - stagger;
+            const sEnd = hp * st.totalLen, sStart = (hp - 0.28) * st.totalLen;
+            if (sEnd <= 0 || sStart >= st.totalLen) continue;
+            drawTaperedPacket(st, wMin, wMax, sStart, sEnd, burstLw, 1.0, 9 * s, pal);
           }
-          ctx.restore();
         }
       }
     }
