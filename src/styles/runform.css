@@ -3,9 +3,39 @@
    Starlight theme tokens — hard 12px legibility floor, WCAG AA+ verified
    ========================================================================== */
 
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial');
+  font-weight: 100 600;
+  size-adjust: 103.66%;
+  ascent-override: 97.43%;
+  descent-override: 27.98%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial Bold'), local('Arial');
+  font-weight: 601 900;
+  size-adjust: 103.66%;
+  ascent-override: 97.43%;
+  descent-override: 27.98%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Geist Mono Fallback';
+  src: local('Menlo'), local('Consolas'), local('Courier New');
+  font-weight: 100 900;
+  size-adjust: 99.66%;
+  ascent-override: 101.34%;
+  descent-override: 29.10%;
+  line-gap-override: 0%;
+}
+
 :root {
-  --sl-font: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
-  --sl-font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --sl-font: 'Geist Variable', 'Geist', 'Geist Fallback', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  --sl-font-mono: 'Geist Mono Variable', 'Geist Mono', 'Geist Mono Fallback', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   /* Enforce 12px hard legibility floor across UI chrome and badges */
   --sl-text-2xs: 0.75rem;

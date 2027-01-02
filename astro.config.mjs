@@ -67,7 +67,7 @@ export default defineConfig({
           borderColor: 'rgba(148, 163, 184, 0.24)',
           codeBackground: '#080F1B',
           codeFontFamily:
-            "'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+            "'Geist Mono Variable', 'Geist Mono', 'Geist Mono Fallback', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
           codeFontSize: '0.84rem',
           frames: {
             frameBoxShadowCssValue: 'none',
@@ -83,6 +83,7 @@ export default defineConfig({
         },
       },
       components: {
+        Head: './src/components/Head.astro',
         ThemeProvider: './src/components/ThemeProvider.astro',
         Hero: './src/components/Hero.astro',
       },
