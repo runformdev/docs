@@ -13,8 +13,8 @@ Pass keys as bearer tokens via `Authorization: Bearer <token>`. All Runform keys
 
 | Key Prefix | Intended Consumer | Default Policy & Scope |
 | :--- | :--- | :--- |
-| **`runform_live_`** | Application backends (Workers, Vercel, Lambda, servers) | Org-wide job and upload access. Defaults to plan concurrency, `max_job_timeout_sec: 900`, and `allow_external_egress: true`. Can manage jobs, uploads, storage connections, webhooks, and child keys. |
-| **`runform_agent_`** | Autonomous agents, headless MCP loops, CI jobs | **Fail-closed:** requires an explicit spend cap (API default `daily_cap_vcpu_sec: 1000`) and a non-empty `allowed_ops` list. Defaults to `max_job_timeout_sec: 300`, `allow_external_egress: false`, and `allowed_storage_prefixes: []`. **Isolated to its own jobs and uploads**; cannot manage keys, connections, or webhooks. |
+| **`runform_live_`** | Application backends (Workers, Vercel, Lambda, servers) | Org-wide job and upload access. Defaults to plan concurrency, `max_job_timeout_sec: 900` (configurable up to `1800`), and `allow_external_egress: true`. Can manage jobs, uploads, storage connections, webhooks, and child keys. |
+| **`runform_agent_`** | Autonomous agents, headless MCP loops, CI jobs | **Fail-closed:** requires an explicit spend cap (API default `daily_cap_vcpu_sec: 1000`) and a non-empty `allowed_ops` list. Defaults to `max_job_timeout_sec: 300` (configurable up to `1800`), `allow_external_egress: false`, and `allowed_storage_prefixes: []`. **Isolated to its own jobs and uploads**; cannot manage keys, connections, or webhooks. |
 | **`runform_oauth_`** | Interactive MCP hosts *(planned)* | Issued via OAuth 2.1 consent with user-selected spend caps and engine groups; enforces the same fail-closed isolation model as `runform_agent_`. |
 
 ### Creating a Scoped Agent Key
