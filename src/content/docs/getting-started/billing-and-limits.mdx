@@ -45,9 +45,9 @@ When you submit a job, Runform reserves `tier_vcpus × timeout_sec` against your
 | Tier | Compute & Memory | Default Timeout | Max Timeout | Max Uploaded Input |
 | :--- | :--- | :--- | :--- | :--- |
 | **`standard`** | 2 vCPU · 2 GiB RAM | `60s` (`120 vCPU-s` reserved) | `300s` (`600 vCPU-s`) | 500 MB |
-| **`heavy`** | 4 vCPU · 8 GiB RAM | `120s` (`480 vCPU-s` reserved) | `900s` (`3,600 vCPU-s`) | 2 GB |
+| **`heavy`** | 4 vCPU · 8 GiB RAM | `120s` (`480 vCPU-s` reserved) | `1,800s` (`7,200 vCPU-s`) | 2 GB |
 
-When `tier` is omitted or set to `"auto"`, Runform automatically selects `heavy` for `video.transcode` and `standard` for all other operations.
+When `tier` is omitted or set to `"auto"`, Runform automatically selects `heavy` for `video.transcode` and `standard` for all other operations. New `runform_live_` keys default to `max_job_timeout_sec: 900` (`15 min`) and can be opted up to `1,800s` (`30 min`) when creating a key for longer `video.transcode` workloads (covering up to ~19m 20s / `1,160s` sources under the default duration formula).
 
 ## Default Timeout Formulas (No Silent Clamping)
 

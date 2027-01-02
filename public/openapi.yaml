@@ -671,7 +671,8 @@ components:
         timeout_sec:
           type: integer
           minimum: 1
-          maximum: 900
+          maximum: 1800
+          description: Optional execution timeout in seconds (up to 300 on standard tier, up to 1800 on heavy tier; also bounded by the API key's max_job_timeout_sec).
         wait:
           type: integer
           minimum: 0
@@ -1033,7 +1034,11 @@ components:
             $ref: "#/components/schemas/AllowedStoragePrefix"
         allow_external_egress: { type: boolean }
         max_concurrency: { type: integer, minimum: 1 }
-        max_job_timeout_sec: { type: integer, minimum: 1, maximum: 900 }
+        max_job_timeout_sec:
+          type: integer
+          minimum: 1
+          maximum: 1800
+          description: Optional per-job timeout ceiling in seconds (defaults to 900 for runform_live_ keys and 300 for runform_agent_ keys; opt-in up to 1800 for long heavy-tier jobs).
         hourly_cap_vcpu_sec: { type: number, minimum: 0 }
         daily_cap_vcpu_sec: { type: number, minimum: 0 }
         monthly_cap_vcpu_sec: { type: number, minimum: 0 }
