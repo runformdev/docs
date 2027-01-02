@@ -1,6 +1,6 @@
 # Runform
 
-> Run what your runtime can't. Composable heavy-binary pipelines (FFmpeg, LibreOffice, Poppler, Chromium) and stateless Remote MCP inside single-use, hardware-isolated microVMs with slot-second billing and zero-storage pass-through.
+> Run what your runtime shouldn't. Composable heavy-binary pipelines (FFmpeg, LibreOffice, Poppler, Chromium) and stateless Remote MCP inside single-use, hardware-isolated microVMs with slot-second billing and zero-storage pass-through.
 
 ## Endpoints
 - Documentation: https://docs.runform.dev
