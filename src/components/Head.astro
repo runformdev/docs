@@ -1,0 +1,9 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import geistLatinUrl from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
+import geistMonoLatinUrl from '@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url';
+---
+
+<Default {...Astro.props}><slot /></Default>
+<link rel="preload" href={geistLatinUrl} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={geistMonoLatinUrl} as="font" type="font/woff2" crossorigin />
